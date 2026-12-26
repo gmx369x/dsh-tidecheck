@@ -54,7 +54,7 @@ test('starter tests: only where they make sense', () => {
 });
 test('starter tests: the request is clear and carries the points', () => {
   const js = request({ kind: 'node', sources: ['src/a.js'] }, [{ text: 'Adds numbers' }]), py = request({ kind: 'python', sources: ['a.py'] }, []);
-  assert.match(js, /2 to 4/); assert.match(js, /node --test/); assert.match(js, /Adds numbers/); assert.match(js, /src\/a\.js/); assert.match(js, new RegExp(TOOL));
+  assert.match(js, /3 to 8/); assert.match(js, /node --test/); assert.match(js, /Adds numbers/); assert.match(js, /src\/a\.js/); assert.match(js, new RegExp(TOOL));
   assert.match(py, /unittest/); assert.doesNotMatch(py, /node --test|undefined/);
 });
 
@@ -74,18 +74,18 @@ async function emptied(project, sources, options = {}) {
 const PKG = '{"type":"module","scripts":{"test":"node --test"}}', ESM = "export const add = (a, b) => a + b;\nexport function no() { throw new Error('no'); }\nexport default add;\n";
 const T = "import test from 'node:test'; import assert from 'node:assert/strict'; import def, { add, no } from './sum.js';\n";
 test('hollow run: real tests notice that the code is empty', async () => {
-  assert.deepEqual(await emptied({ 'package.json': PKG, 'sum.js': ESM, 'sum.test.js': T + "test('adds', () => assert.equal(add(1, 2), 3));\ntest('throws', () => assert.throws(no));\ntest('default', () => assert.equal(def(1, 1), 2));" }, ['sum.js']), { state: 'strong', noticed: 3, total: 3 });
+  assert.deepEqual(await emptied({ 'package.json': PKG, 'sum.js': ESM, 'sum.test.js': T + "test('adds', () => assert.equal(add(1, 2), 3));\ntest('throws', () => assert.throws(no));\ntest('default', () => assert.equal(def(1, 1), 2));" }, ['sum.js']), { state: 'strong', noticed: 3, total: 3, failed: ['adds', 'throws', 'default'] });
 });
 test('hollow run: tests that check nothing are weak', async () => {
-  assert.deepEqual(await emptied({ 'package.json': PKG, 'sum.js': ESM, 'sum.test.js': T + "test('a', () => { add(1, 2); });\ntest('b', () => assert.ok(add));\ntest('c', () => assert.equal(add(1, 2), 3));" }, ['sum.js']), { state: 'weak', noticed: 1, total: 3 });
+  assert.deepEqual(await emptied({ 'package.json': PKG, 'sum.js': ESM, 'sum.test.js': T + "test('a', () => { add(1, 2); });\ntest('b', () => assert.ok(add));\ntest('c', () => assert.equal(add(1, 2), 3));" }, ['sum.js']), { state: 'weak', noticed: 1, total: 3, failed: ['c'] });
 });
 test('hollow run: CommonJS', async () => {
   const r = await emptied({ 'package.json': '{"scripts":{"test":"node --test"}}', 'sum.js': 'const add = (a, b) => a + b;\nmodule.exports = { add, zero: 0 };\n', 'sum.test.js': "const test = require('node:test'), assert = require('node:assert'); const { add } = require('./sum.js');\ntest('adds', () => assert.equal(add(1, 2), 3));\ntest('x', () => {});" }, ['sum.js']);
-  assert.deepEqual(r, { state: 'strong', noticed: 1, total: 2 });
+  assert.deepEqual(r, { state: 'strong', noticed: 1, total: 2, failed: ['adds'] });
 });
 test('hollow run: Python', { skip: spawnSync('python', ['--version']).status !== 0 }, async () => {
   const r = await emptied({ 'app/sums.py': 'def add(a, b):\n    return a + b\n\nclass Bad(Exception):\n    pass\n', 'app/test_sums.py': 'import unittest\nfrom sums import add, Bad\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n    def test_nothing(self):\n        add(1, 2)\n    def test_nothing_too(self):\n        self.assertTrue(Bad)\n' }, ['app/sums.py']);
-  assert.deepEqual(r, { state: 'weak', noticed: 1, total: 3 });
+  assert.deepEqual(r, { state: 'weak', noticed: 1, total: 3, failed: ['test_add'] });
 });
 test('hollow run: says "unknown" instead of guessing', async () => {
   const good = "import test from 'node:test'; import assert from 'node:assert'; ";
@@ -112,4 +112,12 @@ test('tool sets: fixed at the first message, kept after a restart', () => {
   f.choose('d', 'all'); f.first('d', 'D'); assert.equal(hid.length, 2);
   f = makeFocus({ dir, hide }); f.opened('c', 'C2'); assert.deepEqual(hid.at(-1), ['C2', 'research']); assert.equal(f.view('c').fixed, true);
   f.opened('old', 'O'); f.opened('d', 'D2'); assert.equal(hid.length, 3); assert.equal(f.view('new').set, 'research'); assert.equal(existsSync(join(dir, 'focus.json')), true);
+});
+test('the instructions tell DeepSeek to set points, and all of it stays under 400 tokens', () => {
+  const t = goalTool({ set: () => {} }); assert.match(t.guidance.text, /Before you write or change code/); assert.ok(t.guidance.text.includes(TOOL)); assert.ok(t.guidance.retirement);
+  const size = JSON.stringify([t.name, t.description, t.parameters, t.guidance.text]).length / 4; assert.ok(size < 400, `${size} tokens`);
+});
+test('without points, the request for tests asks for them too', () => {
+  const what = { kind: 'python', sources: ['a.py'] };
+  assert.match(request(what, []), /1 to 5 short points that say what the user asked for/); assert.match(request(what, [{ text: 'Adds' }]), /same point texts/);
 });

@@ -47,7 +47,7 @@ export function makeHealth({ dir, now = Date.now }) {
   const file = join(dir, 'health.json');
   let data; try { data = JSON.parse(readFileSync(file, 'utf8')); } catch {}
   if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
-  data = { faults: list(data.faults), changes: list(data.changes), last: data.last, good: data.good };
+  data = { faults: list(data.faults), changes: list(data.changes), starts: list(data.starts), last: data.last, good: data.good };
   let timer, current;
   const flush = () => {
     clearTimeout(timer); timer = undefined;
@@ -66,7 +66,8 @@ export function makeHealth({ dir, now = Date.now }) {
       later();
     },
     started(state) {
-      const { failed, startMs, tools, ...kept } = state;
+      const { failed, startMs, tools, boot, ...kept } = state;
+      if (boot && Number.isFinite(startMs)) data.starts = [...data.starts, { at: now(), ms: startMs }].slice(-12);
       const texts = compare(data.last, kept);
       data.changes = [...texts.map(text => ({ at: now(), text })), ...data.changes].slice(0, CHANGES);
       // A new version may have solved its old problems.
@@ -77,7 +78,7 @@ export function makeHealth({ dir, now = Date.now }) {
     },
     view() {
       tidy();
-      return { ...current, faults: [...data.faults].sort((a, b) => b.at - a.at).map(({ same, ...f }) => f), changes: data.changes, good: data.good?.at, sinceGood: current?.failed.length ? compare(data.good, data.last) : [] };
+      return { ...current, faults: [...data.faults].sort((a, b) => b.at - a.at).map(({ same, ...f }) => f), changes: data.changes, starts: data.starts, good: data.good?.at, sinceGood: current?.failed.length ? compare(data.good, data.last) : [] };
     },
   };
 }

@@ -17,7 +17,7 @@ function world({ outcomes = [0], answer = 'Allow and run', files = {}, script = 
   const session = { id: 's1', header: { cwd: root } };
   w.agent = { session, inbox: { nextStep: [] }, steer: m => w.steers.push(m) };
   w.engine = makeEngine({
-    dir: tempDir(), config, now: () => w.clock, log: t => w.logs.push(t),
+    dir: tempDir(), config: { mistakes: false, ...config }, now: () => w.clock, log: t => w.logs.push(t),
     ask: async q => { w.asked.push(q); if (w.reply) return w.reply(q); if (answer instanceof Error) throw answer; return answer; },
     subprocess: { spawn: spec => { w.specs.push(spec);
       const o = outcomes[Math.min(w.runs++, outcomes.length - 1)];
@@ -222,7 +222,7 @@ const code = (w, t = 'exports.add = (a, b) => a + b;') => w.put('sum.js', t);
 
 test('starter tests: asks, writes, runs, tries them on empty code, and says Partly checked', async () => {
   const w = fresh({ outcomes: [OK2, OK2, EMPTY] }); await w.begin(); code(w); await w.stop();
-  assert.equal(w.steers.length, 1); assert.match(w.steers[0].content[0].text, /2 to 4 small tests/); assert.equal(w.card().state, 'writing'); assert.equal(w.runs, 0);
+  assert.equal(w.steers.length, 1); assert.match(w.steers[0].content[0].text, /3 to 8 small tests/); assert.equal(w.card().state, 'writing'); assert.equal(w.runs, 0);
   await w.next(2); writeTests(w); await w.stop();
   assert.equal(w.runs, 3); assert.equal(w.steers.length, 1); assert.equal(w.asked.length, 2);
   assert.equal(w.card().state, 'partly'); assert.equal(w.card().starter.noticed, 2); assert.equal(w.card().starter.total, 2);
@@ -320,4 +320,34 @@ test('starter tests: Never counts for one project only', async () => {
 });
 test('starter tests: code in src with tests beside it is one project', async () => {
   const w = fresh({ files: { 'tests/a.test.js': 'test("a", () => {})' } }); await w.begin(); w.put('src/a.js', '1'); await w.stop(); assert.equal(w.asked.filter(q => /no tests/.test(q.question)).length, 0);
+});
+test('code without points: one reminder for the task, and none for other files, tools or after points', async () => {
+  const w = world(), s = { id: 's1', header: { cwd: w.root } }; await w.begin();
+  const wrote = (file, tool = 'write') => w.engine.wrote(s, tool, { file_path: join(w.root, file) });
+  wrote('notes.md'); wrote('a.js', 'edit'); w.engine.wrote(s, 'write', 'no json'); w.engine.wrote(s, 'write', undefined); w.engine.wrote({ id: 'other' }, 'write', { file_path: 'a.js' }); assert.equal(w.steers.length, 0);
+  wrote('a.js'); wrote('b.js'); assert.equal(w.steers.length, 1); assert.match(w.steers[0].content[0].text, /tidecheck_points/); assert.notEqual(w.steers[0].source.kind, 'user');
+  await w.begin(); wrote('c.js'); assert.equal(w.steers.length, 2);
+  await w.begin(); w.engine.points({ session: s }, ['Adds']); wrote('d.js'); assert.equal(w.steers.length, 2);
+  await w.begin(); w.engine.points({ session: s }, ['Adds']); w.engine.edit('s1', []); wrote('e.js'); assert.equal(w.steers.length, 2, 'the user skipped them');
+});
+test('no reminder when points are switched off, or for helpers', async () => {
+  const w = world({ config: { points: false } }); await w.begin(); w.engine.wrote({ id: 's1', header: { cwd: w.root } }, 'write', { file_path: join(w.root, 'a.js') }); assert.equal(w.steers.length, 0);
+  const v = world(); await v.begin(); v.engine.wrote({ id: 's1', header: { cwd: v.root, origin: 'subagent' } }, 'write', { file_path: 'a.js' }); assert.equal(v.steers.length, 0);
+});
+test('the card and the page know how much of the limits a task used', async () => {
+  const w = world({ config: { steps: 4 } }); assert.equal(w.engine.usageOf('s1'), undefined); await w.begin(); w.put('a.js', '1'); await w.stop();
+  const u = w.card().used; assert.equal(u.steps, 1); assert.equal(u.share, 0.25); assert.equal(u.dollars, 0); assert.ok(u.ms >= 0); assert.equal(w.engine.usageOf('s1').steps, 1);
+});
+
+test('"Always allow and run": no more questions in this folder, until the user takes it back', async () => {
+  const w = world({ answer: 'Always allow and run' }); await w.begin(); w.put('a.js', '1'); await w.stop();
+  assert.deepEqual(w.asked[0].options, ['Allow and run', 'Always allow and run', 'Not now']); assert.match(w.asked[0].detail, /changed commands/); assert.equal(w.card().state, 'passed');
+  await w.begin(); w.put('package.json', JSON.stringify({ scripts: { test: 'node other.js' } })); w.put('blog/package.json', '{"scripts":{"test":"node --test"}}'); w.put('blog/b.js', '1'); await w.stop();
+  assert.equal(w.asked.length, 1); assert.equal(w.runs, 3);
+  const [one] = w.engine.always(); assert.equal(one.folder, w.root); w.engine.askAgain(one.folder); assert.deepEqual(w.engine.always(), []);
+  await w.begin(); w.put('a.js', '22'); await w.stop(); assert.equal(w.asked.length, 2);
+});
+test('"Always allow and run" in one folder says nothing about another', async () => {
+  const w = world({ answer: 'Always allow and run' }), other = world().root; await w.begin(); w.put('a.js', '1'); await w.stop();
+  w.agent.session.header.cwd = other; await w.begin(); writeFileSync(join(other, 'a.js'), '1'); await w.stop(); assert.equal(w.asked.length, 2);
 });

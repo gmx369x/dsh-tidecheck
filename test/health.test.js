@@ -107,3 +107,8 @@ test('health: old faults of a plugin go when its version changes', () => {
 test('judge: a chat that works on the second try is only a remark', () => {
   const r = judge(report(), report({ chats: [{ name: 'Talk', ms: 600, retried: 'Odd' }, { name: 'Write a file', ms: 700 }] }), { target: 'a' }); assert.equal(r.state, 'safe'); assert.match(r.points.join(), /second try.*Odd/);
 });
+test('start times: the last twelve real starts are kept, not changes while the app runs', () => {
+  const dir = tempDir(); const h = makeHealth({ dir }); const state = { plugins: {}, settings: {}, failed: [], tools: 1 };
+  for (let i = 1; i <= 14; i++) h.started({ ...state, startMs: i * 1000, boot: true }); h.started({ ...state, startMs: 99 });
+  const s = makeHealth({ dir }).view().starts; assert.equal(s.length, 12); assert.equal(s[0].ms, 3000); assert.equal(s.at(-1).ms, 14000);
+});

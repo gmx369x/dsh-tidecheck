@@ -1,8 +1,9 @@
 // Starter tests: asks DeepSeek for a few tests where a project has none, and finds out whether they notice anything.
-import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, extname, basename } from 'node:path';
-import { isTest, SKIP } from './watch.js';
+import { isTest } from './watch.js';
+import { listFiles, makeCopy, dropCopy } from './copy.js';
+import { cases } from './situations.js';
 import { TOOL } from './goals.js';
 
 const NOT_CODE = /(^|\/)(setup|conftest|__init__|__main__)\.py$|\.config\.\w+$|(^|\/)\.[^/]*$/i;
@@ -21,18 +22,32 @@ const PART = /^(src|lib|libs|app|apps|bin|scripts|server|client|public|packages|
 export const baseOf = file => { const [top, ...rest] = file.split('/'); return rest.length && !PART.test(top) ? top : ''; };
 export const inBase = (base, file) => baseOf(file) === base;
 
-export function request({ kind, sources }, points) {
+export function request({ kind, sources }, points, topics = []) {
   return [
-    'This project has no tests, and the user agreed that you write a few. Write 2 to 4 small tests for the code you just changed: ' + sources.slice(0, 8).join(', ') + '.',
+    'This project has no tests, and the user agreed that you write a few. Write 3 to 8 small tests for the code you just changed: ' + sources.slice(0, 8).join(', ') + '.',
     ...(points.length ? ['Test what the user asked for:', ...points.map((p, i) => `${i + 1}. ${p.text}`)] : ['Test what the user asked for.']),
-    'Each test must compare a real result with the expected one, so that it fails when the code does nothing or is wrong. Include one unusual or wrong input.',
+    'Each test must compare a real result with the expected one, so that it fails when the code does nothing or is wrong. Try every limit in the code from both sides, exactly at the limit and just beside it, and include wrong input.',
+    ...(topics.length ? ['Also test these cases from real life where they fit this code:', ...cases(topics).map(c => `- ${c}`)] : []),
     kind === 'node' ? 'Use only node:test and node:assert, in a file that ends in .test.js next to the code. If package.json has no test script, add "test": "node --test". Create a small package.json if there is none.'
       : 'Use only Python\'s built-in unittest, in a file named test_<name>.py next to the code, with classes that extend unittest.TestCase.',
     'If a test shows a mistake in the code, fix the code, not the test. Do not install anything.',
-    `Then call ${TOOL} with the same point texts and the exact name of the test for each, if you set points before. Finish with one short sentence.`,
+    points.length ? `Then call ${TOOL} with the same point texts and the exact names of the tests for each. A point that says several things needs a test for each of them. Finish with one short sentence.`
+      : `Then call ${TOOL} with 1 to 5 short points that say what the user asked for, each with the exact name of the test that shows it. Leave the name out where no test shows it. Finish with one short sentence.`,
   ].join('\n');
 }
-export const stronger = (noticed, total) => `TideCheck ran your new tests against an empty version of the code. Only ${noticed} of ${total} noticed. The others would pass even if the code did nothing. Make them compare real results with expected values. Do not change the code only to satisfy a test.`;
+// One request for everything that the tests did not notice.
+export function stronger({ empty, mistakes, topics = [], own = false }) {
+  const missed = mistakes?.missed ?? [];
+  return [
+    ...(empty ? [`TideCheck ran your new tests against an empty version of the code. Only ${empty.noticed} of ${empty.total} noticed. The others would pass even if the code did nothing. Make them compare real results with expected values.`] : []),
+    ...(missed.length ? [`TideCheck put ${mistakes.total} small mistakes into a copy of the code, one at a time. The tests noticed only ${mistakes.noticed}. These were not noticed:`,
+      ...missed.slice(0, 10).map(m => `- ${m.file}, line ${m.line}: \`${m.before.replaceAll('`', "'")}\` became \`${m.after.replaceAll('`', "'")}\``),
+      'Add tests that notice them. Test what the user would see, with values exactly at the limits. Leave out a change that makes no real difference to the user.'] : []),
+    ...(own && topics.length ? ['Where they fit this code, also cover:', ...cases(topics).map(c => `- ${c}`)] : []),
+    ...(own ? ['Only add tests. Do not change or remove the ones that are there.'] : []),
+    'If a new test shows a mistake in the code, fix the code, not the test. Do not change the code only to satisfy a test. Do not install anything. Finish with one short sentence.',
+  ].join('\n');
+}
 
 const ID = /^[A-Za-z_$][\w$]*$/;
 // An empty stand-in with the same names, or undefined when the names cannot be known.
@@ -55,28 +70,20 @@ export function stub(file, text) {
 }
 
 const count = (summary, word) => Number(summary.match(new RegExp(`(\\d+) ${word}`))?.[1] ?? 0);
+// The names of the tests that failed, as far as the test tool prints them.
+export const failedTests = text => [...new Set([...text.matchAll(/^(?:FAIL|ERROR): (\w+)|^\s*(?:✖|✕|×|not ok \d+ -) (.+?)(?: \([\d.]+ ?m?s\))?$|^FAILED \S+::(\w+)/gm)].map(m => (m[1] ?? m[2] ?? m[3]).trim()).filter(n => n !== 'failing tests:'))].slice(0, 60);
 const LOST = /does not provide an export|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ModuleNotFoundError|ImportError|ERR_REQUIRE|SyntaxError/;
 
 // Runs the tests in a copy, first as they are and then with the code emptied. Good tests fail the second time.
-export async function hollow({ root, sources, checks, run, temp = tmpdir(), maxFiles = 500, maxBytes = 20e6 }) {
+export async function hollow({ root, sources, checks, run, temp, maxFiles = 500, maxBytes = 20e6 }) {
   const unknown = { state: 'unknown' }, tests = checks.filter(c => /^test\b/.test(c.id)); let copy;
   if (!tests.length || !sources.length) return unknown;
   try {
-    let files = 0, bytes = 0; const queue = [''], keep = new Set();
-    while (queue.length) {
-      const dir = queue.pop();
-      for (const e of await readdir(join(root, dir), { withFileTypes: true })) {
-        const path = dir ? `${dir}/${e.name}` : e.name;
-        if (e.isDirectory()) { if (!e.name.startsWith('.') && !SKIP.has(e.name)) queue.push(path); }
-        // Hidden files stay out: they are often where keys are kept.
-        else if (e.isFile() && !e.name.startsWith('.')) { bytes += (await stat(join(root, path))).size; if (++files > maxFiles || bytes > maxBytes) return unknown; keep.add(path); }
-      }
-    }
+    const keep = await listFiles(root, { maxFiles, maxBytes }); if (!keep) return unknown;
     const stubs = [];
     for (const f of sources) { if (!keep.has(f)) continue; const s = stub(f, await readFile(join(root, f), 'utf8')); if (s === undefined) return unknown; stubs.push([f, s]); }
     if (!stubs.length) return unknown;
-    copy = await mkdtemp(join(temp, 'tidecheck-hollow-'));
-    for (const f of keep) await cp(join(root, f), join(copy, f));
+    copy = await makeCopy(root, keep, 'hollow', temp);
     const all = async () => { const r = []; for (const k of tests) r.push(await run(k, join(copy, k.folder))); return r; };
     const real = await all(), total = real.reduce((n, r) => n + count(r.summary, 'passed'), 0);
     if (!total || real.some(r => r.status !== 'passed')) return unknown; // for example, the project needs its packages
@@ -84,7 +91,8 @@ export async function hollow({ root, sources, checks, run, temp = tmpdir(), maxF
     const empty = await all();
     if (empty.some(r => !['passed', 'failed'].includes(r.status) || LOST.test(r.output))) return unknown;
     const noticed = Math.max(0, total - empty.reduce((n, r) => n + count(r.summary, 'passed'), 0));
-    return { state: noticed * 2 < total ? 'weak' : 'strong', noticed, total };
+    const failed = failedTests(empty.map(r => r.output).join('\n'));
+    return { state: noticed * 2 < total ? 'weak' : 'strong', noticed, total, ...(failed.length >= noticed ? { failed } : {}) };
   } catch { return unknown; }
-  finally { if (copy) await rm(copy, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}); }
+  finally { if (copy) await dropCopy(copy); }
 }

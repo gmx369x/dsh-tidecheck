@@ -1,13 +1,13 @@
 <p align="center"><img src="assets/banner.svg" width="100%" alt="TideCheck: “Done” should mean done. Runs your project’s own tests when DeepSeek says it has finished."></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0_early-0f766e" alt="Version 0.3.0, early version">
+  <img src="https://img.shields.io/badge/version-0.4.2_early-0f766e" alt="Version 0.4.2, early version">
   <img src="https://img.shields.io/badge/DeepSeek_Harness-0.3-2563eb" alt="For DeepSeek Harness 0.3">
-  <img src="https://img.shields.io/badge/automatic_tests-135-15803d" alt="135 automatic tests">
+  <img src="https://img.shields.io/badge/automatic_tests-180-15803d" alt="180 automatic tests">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-64748b" alt="MIT licence"></a>
 </p>
 
-<p align="center"><a href="#install">Install</a> · <a href="#what-you-see">What you see</a> · <a href="#how-it-works">How it works</a> · <a href="#better-work">Better work</a> · <a href="#health-page">Health</a> · <a href="#limits-and-settings">Settings</a> · <a href="#safety-and-privacy">Safety</a> · <a href="#what-it-cannot-do">What it cannot do</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="#what-you-see">What you see</a> · <a href="#how-it-works">How it works</a> · <a href="#better-work">Better work</a> · <a href="#harder-tests">Harder tests</a> · <a href="#health-page">Health</a> · <a href="#limits-and-settings">Settings</a> · <a href="#safety-and-privacy">Safety</a> · <a href="#what-it-cannot-do">What it cannot do</a></p>
 
 An AI can say "Done, all works!" about code that is broken. **TideCheck does not take its word for it.** It is a plugin for DeepSeek Harness that runs your project's own tests after a coding task, sends mistakes back to be fixed, and shows you the real result.
 
@@ -16,6 +16,8 @@ An AI can say "Done, all works!" about code that is broken. **TideCheck does not
 - 🕵️ **Notices weakened tests.** Deleting or skipping a test does not count as a fix.
 - 🎯 **Agrees on the goal first.** You see what "done" means while DeepSeek works, and can change it.
 - 🌱 **Helps projects without tests.** DeepSeek can write a few, and TideCheck finds out whether they notice anything.
+- 🔬 **Tests the tests.** It puts small mistakes into a copy of the code and looks whether the tests notice.
+- ⚖️ **Gets a second opinion.** A separate AI request works out answers without seeing the code. If they differ, you decide.
 - ⏸️ **Pauses runaway tasks.** Limits for time, steps and cost.
 - 🩺 **Shows what is wrong.** The Health page names plugins that fail and what changed.
 - 🧪 **Tries updates first.** A plugin update is tested in a separate copy before you install it.
@@ -38,7 +40,7 @@ To remove TideCheck, turn it off or remove it on the **Plugins** page.
 
 ## What you see
 
-A card under DeepSeek's answer. The plugin writes it, not the AI.
+A card under DeepSeek's answer. The plugin writes it, not the AI. A result that needs nothing from you is one line. Click it to see the details: tests, points, time and steps.
 
 <p align="center">
   <picture>
@@ -76,49 +78,76 @@ It looks in the main folder and in the project around each changed file, up to f
 
 ### What "done" means
 
-Before a coding task, DeepSeek can write 1 to 5 short points that say what must be true at the end. They appear above the message box while it works. Work does not wait for you. You can press **Change** or **Skip points** at any time.
+Before a coding task, TideCheck asks DeepSeek to write 1 to 5 short points that say what must be true at the end. They appear in one line above the message box while it works. Work does not wait for you. Click the line to see every point and to press **Change** or **Skip points**. A point that says several things needs a test for each of them. If DeepSeek starts to write code without points, TideCheck reminds it once.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/goal-dark.png">
-    <img src="assets/goal-light.png" width="620" alt="A card called What done means, with three points and the buttons Change and Skip points">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/goal-line-dark.png">
+    <img src="assets/goal-line-light.png" width="680" alt="One slim line that starts with the words Done means, then the time and three short points">
   </picture>
-  <br><sub>While DeepSeek works, with a sample task.</sub>
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/goal-dark.png">
+    <img src="assets/goal-light.png" width="680" alt="The same line after a click: a list of three points, with the buttons Change and Skip points">
+  </picture>
+  <br><sub>Closed and open, while DeepSeek works on a sample task.</sub>
 </p>
 
 At the end, the result card shows each point:
 
 - ✅ **Covered by a passing test**, with the name of the test, so you can judge whether it fits.
-- 👁️ **No passing test for this.** Look at it yourself.
+- 👁️ **No passing test for this,** or its test also passes on empty code. Look at it yourself.
 
 DeepSeek cannot tick, remove or reword its own points. TideCheck only counts a test that exists, was not skipped and passed. In Deep PTC mode there are no points, because that mode has a task card of its own.
 
 ### Tests for projects that have none
 
-When code changed and the project has no tests, TideCheck asks whether DeepSeek may write 2 to 4 small ones. This works for JavaScript (`.js`, `.mjs`, `.cjs`) and Python.
+When code changed and the project has no tests, TideCheck asks whether DeepSeek may write 3 to 8 small ones. This works for JavaScript (`.js`, `.mjs`, `.cjs`) and Python.
 
 Then TideCheck runs them twice in a temporary copy: with the real code, and with an empty version of it. Good tests fail on the empty version. If fewer than half do, DeepSeek gets one try to improve them.
+
+The request also names cases from real life that fit the task: money, dates, files, text from people, lists, numbers or web answers. Examples are an amount that ends in half a cent, 29 February, an empty file and names with accents.
+
+The best result is **Partly checked**, because DeepSeek tested its own work. Read the tests, and press **Accept these tests** if you agree with them. After that they count like your own.
+
+### Harder tests
+
+Tests that pass can still be too easy. When all checks pass, TideCheck tests harder. It asks once for each project before it starts.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/result-dark.png">
-    <img src="assets/result-light.png" width="620" alt="A result card that says Partly checked. 2 tests passed, and both noticed empty code. Two points are covered by a passing test, and one asks you to look yourself.">
+    <img src="assets/result-light.png" width="680" alt="A result card that says Partly checked. 7 of 7 tests passed, 14 of 15 small mistakes were noticed, and 6 of 7 answers agree. For final_price with price 10.02 and 25 percent, the code gives 7.51 and the second opinion 7.52. A button says Decide.">
   </picture>
-  <br><sub>The result, with the same sample task.</sub>
+  <br><sub>The plugin's own card, with sample results.</sub>
 </p>
 
-The best result is **Partly checked**, because DeepSeek tested its own work. Read the tests, and press **Accept these tests** if you agree with them. After that they count like your own.
+**Mistake test.** TideCheck puts small mistakes into a temporary copy of the changed code, one at a time, such as `<` instead of `<=`. Then it runs the tests. Good tests fail. If more than one mistake and more than 10% are missed, DeepSeek gets one request that names them. This runs on your PC: at most 60 tries and about 45 seconds each time.
+
+**Second opinion.** A separate AI request gets your last messages and the names and inputs of the functions, but not the code inside them. It works out up to 6 answers and has 4 minutes. If it does not finish, the card says **Not finished**. TideCheck calls the real code with the same inputs, in a copy, and compares. If an answer differs, the second AI must work it out again. Only if it stays the same do you get a question:
+
+> **final_price(price = 10.02, percent = 25): which answer is right?**
+> The code: 7.51 · The second opinion: 7.52 · Not sure
+
+If you choose the second opinion, DeepSeek must fix the code and add a test. While an answer is undecided, the card never says **Passed**.
+
+| Language | Mistake test | Second opinion | Writes tests where there are none |
+|---|---|---|---|
+| Python | Yes | Yes | Yes |
+| JavaScript | Yes | Yes | Yes |
+| TypeScript | Yes | Yes | No |
+| Go, Rust | Yes, but only tried with a pretend test program so far | No | No |
 
 ### Fewer tools, less confusion
 
-Plugins add tools, and DeepSeek reads all of them in every chat. On the new-chat screen, **Tools** lets you pick a set. The standard set for new chats is on the **Health** page.
+Plugins add tools, and DeepSeek reads all of them in every chat. On the new-chat screen, the button **All tools** lets you pick a set. Its bars show how much DeepSeek has to read with each one. The standard set for new chats is on the **Health** page.
 
 | Set | What it hides |
 |---|---|
-| **Everything** | Nothing. This is the standard |
-| **Coding** | Agent teams, paper reading, making images, drawn cards, messengers |
-| **Research** | Agent teams, making images, messengers, settings snapshots |
-| **Images** | Agent teams, paper reading, messengers, settings snapshots |
+| **All tools** | Nothing. This is the standard |
+| **Coding tools** | Agent teams, paper reading, making images, drawn cards, messengers |
+| **Research tools** | Agent teams, making images, messengers, settings snapshots |
+| **Image tools** | Agent teams, paper reading, messengers, settings snapshots |
 
 Tools that TideCheck does not know always stay. Nothing is uninstalled. A chat keeps its set after the first message.
 
@@ -168,6 +197,8 @@ It uses no AI credit, because the AI in the copy is a pretend one. It needs Wind
 | `fixes` | 2 | How often a failed check is sent back, from 0 to 5 |
 | `points` | true | Points that say what "done" means |
 | `starter` | true | Offer to write tests where a project has none |
+| `mistakes` | true | Mistake test |
+| `second` | true | Second opinion |
 
 To change them, add this to your profile's `cordis.patch.yml`, then restart the app:
 
@@ -176,21 +207,26 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
   config: { minutes: 30, steps: 150, dollars: 0.10, dollarsPro: 0.50, fixes: 2 }
 ```
 
-**What it costs:** the checks run on your PC and use no AI credit. A fix does, and so do starter tests, because DeepSeek works on them. The points add under 400 tokens to what DeepSeek reads.
+**What it costs:** the checks run on your PC and use no AI credit. A fix does, and so do starter tests, because DeepSeek works on them. The second opinion is one small AI request for each coding task, or up to three if answers differ or an example is missing. In real tasks it cost 1 to 2 cents with V4 Pro, and it counts towards the cost limit. If it does not finish, it may still cost a little, which TideCheck cannot count. The points add under 400 tokens to what DeepSeek reads.
 
 ## Safety and privacy
 
-- **It asks first.** You see the exact commands before the first run. It asks again if a command, or a script file behind it, changes.
+- **It asks first.** You see the exact commands before the first run. **Allow and run** asks again if a command, or a script file behind it, changes. **Always allow and run** never asks again in that workspace folder, also for new projects in it and for changed commands. Choose it only for a folder you trust. You can undo it on the Health page.
 - **Checks are ordinary programs.** They can do anything you can do on your PC, so allow them only in projects you trust.
 - **A rehearsal runs the plugin's code on your PC,** as installing it would. The copy protects your setup, not your PC, so only try plugins you trust. Your other plugins start in the copy too, and may go online as usual.
-- **It sends nothing anywhere itself.** Your approvals and results stay on your PC, in `.dsh/tidecheck`. When it asks for a fix, the error text goes to your AI model as part of the chat.
+- **Your data stays with your AI model.** Approvals and results stay on your PC, in `.dsh/tidecheck`. When TideCheck asks for a fix, the error text goes to your AI model as part of the chat. The second opinion sends your last five messages of the chat and the names and inputs of the changed functions to the same AI model, as a separate request. Set `second: false` to switch it off.
+- **Wrong code is kept away from harm.** The mistake test and the second opinion leave out code that deletes files, starts programs, or uses the internet, a database or your home folder, and code that uses such code. They find it by its words, so this is careful but not perfect.
+- **The second AI never gives TideCheck code to run.** Its answer is read as plain data, and a fixed small program calls your function with it.
 - **If TideCheck has a fault,** your chat goes on normally and the card says so. After three faults it switches itself off for a day.
 
 ## What it cannot do
 
-- **It is only as good as your tests.** "Passed" means the tests passed, not that the code is perfect.
+- **It cannot prove that code is right.** "Passed" means the tests passed, not that the code is perfect. The mistake test shows how much the tests notice.
+- **The second opinion can be wrong too.** It may also misunderstand a task in the same way as DeepSeek, because it is the same AI model. It has run in only three real tasks so far. In one of them, with version 0.4.1, it ran out of time.
+- **Some missed mistakes do not matter,** because they change nothing for the user.
+- **Harder tests need tests that run in a copy.** Projects that need installed packages or have over 500 files are left out.
 - **A passing test may not fit its point.** TideCheck shows the name of the test, but cannot judge whether it tests the right thing.
-- **DeepSeek decides whether to write points, and often it may not.** In our first try with the real DeepSeek it wrote good tests, but no points.
+- **DeepSeek still decides whether to write points.** Version 0.3.1 asks more clearly than before. In its first real task, DeepSeek wrote its points before the code.
 - **Starter tests do not cover** TypeScript, web pages and code that needs a browser. Projects that need installed packages cannot be tried on empty code, and the card says so.
 - **A tool set hides tools, not every text about them.** Another plugin's own instructions may still mention a hidden tool. DeepSeek is told that it is not available.
 - **pytest must be installed** for tests written for pytest. Without it the card says **Not verified**.
@@ -204,7 +240,7 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
 
 ## For developers
 
-Run `npm test`. You need [Node.js](https://nodejs.org); there is nothing else to install. One test also uses Python if you have it.
+Run `npm test`. You need [Node.js](https://nodejs.org); there is nothing else to install. Some tests also use Python if you have it.
 
 | File | What it holds |
 |---|---|
@@ -214,6 +250,10 @@ Run `npm test`. You need [Node.js](https://nodejs.org); there is nothing else to
 | `src/protect.js` | Notices weakened tests |
 | `src/goals.js` | The points that say what "done" means |
 | `src/starter.js` | Starter tests and the run on empty code |
+| `src/mutate.js` | The mistake test |
+| `src/situations.js` | Cases from real life, by topic |
+| `src/second.js` | The second opinion |
+| `src/copy.js` | The temporary copy of a project |
 | `src/focus.js` | Tool sets |
 | `src/limits.js` | Time, step and cost limits |
 | `src/health.js`, `src/watchdog.js` | Faults, changes and the last good start |

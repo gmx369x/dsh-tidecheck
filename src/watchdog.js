@@ -34,7 +34,7 @@ export function makeWatchdog(ctx, { dir, guard, log, profileDir = () => ctx.get(
       startMs = Math.round(performance.now()); const found = await look(scope); who = found.who; ready = true;
       for (const m of early) note(m); early = [];
       problemsNow = found.failed;
-      health.started({ app: found.app, plugins: found.plugins, settings: settings(), failed: found.failed, startMs, tools });
+      health.started({ app: found.app, plugins: found.plugins, settings: settings(), failed: found.failed, startMs, tools, boot: true });
       if (!process.env.TIDECHECK_REHEARSAL) await tidyUp();
     });
     // Plugins can be changed while the app runs. That is a new state, but not a new start time.
@@ -67,7 +67,7 @@ export function makeWatchdog(ctx, { dir, guard, log, profileDir = () => ctx.get(
     async health() {
       if (manager && ready) await guard.run('health page', async () => { problemsNow = (await look(manager)).failed; });
       const v = health.view();
-      return { ready, app: v.app, startMs, tools, good: v.good, plugins: v.plugins ?? {}, failed: problemsNow, faults: v.faults, changes: v.changes, sinceGood: v.sinceGood, atEnd: atEnd(), resting: guard.off() ? guard.last() ?? 'unknown' : undefined, canRehearse: !!profileDir() && process.platform === 'win32' };
+      return { ready, app: v.app, startMs, tools, good: v.good, plugins: v.plugins ?? {}, failed: problemsNow, faults: v.faults, changes: v.changes, starts: v.starts, sinceGood: v.sinceGood, atEnd: atEnd(), resting: guard.off() ? guard.last() ?? 'unknown' : undefined, canRehearse: !!profileDir() && process.platform === 'win32' };
     },
     rehearsal: () => ({ steps: STEPS, ...(rehearsal?.state() ?? { step: -1 }) }),
     start({ spec, plugin }) {

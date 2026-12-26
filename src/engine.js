@@ -8,16 +8,29 @@ import { weakened } from './protect.js';
 import { spend, newTask, overLimit } from './limits.js';
 import { decide } from './decide.js';
 import { makeStore } from './store.js';
-import { merge, clean, outcome } from './goals.js';
+import { merge, clean, outcome, namesOf, REMINDER } from './goals.js';
 import { kindOf, request, stronger, hollow, baseOf, inBase } from './starter.js';
+import { languageOf, mistakeTest } from './mutate.js';
+import { topicsOf } from './situations.js';
+import { callable, answersOf, opinion, judged, callText, codeSays, otherSays } from './second.js';
+import { isTest } from './watch.js';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export const ALLOW = 'Allow and run', DENY = 'Not now', WRITE = 'Yes, write tests', NEVER = 'Never in this project', SOURCE = 'plugin:dsh-tidecheck';
+export const ALLOW = 'Allow and run', ALWAYS = 'Always allow and run', DENY = 'Not now', WRITE = 'Yes, write tests', NEVER = 'Never in this project', SOURCE = 'plugin:dsh-tidecheck';
+export const UNSURE = 'Not sure';
+// Two more things the user allows once for each project.
+const HARDER = {
+  mistakes: { id: 'mistakes', fingerprint: 'mistakes-1', text: '**Mistake test:** puts small mistakes into a temporary copy and runs the tests on it. Your files stay as they are.' },
+  second: { id: 'second', fingerprint: 'second-1', text: '**Second opinion:** a separate AI request works out answers from your messages, without seeing the code inside your functions. About 1 to 2 cents for each task.' },
+};
+const EVER = `**${ALWAYS}:** never asks again in this folder, also for new projects and changed commands. Undo it on the Health page.`;
+const isOpen = e => e.verdict === 'no' && !e.choice, isWrong = e => e.verdict === 'no' && e.choice === 'other';
 const EACH = 3 * 60e3, TOTAL = 5 * 60e3, SAME = JSON.stringify;
 const OFF = 'TideCheck had three problems, so it switched itself off for a day. Your chats are not affected.';
 const positive = (value, standard) => Number.isFinite(value) && value > 0 ? value : standard;
 
-export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, ask, subprocess, folder = s => s.header.cwd }) {
+export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, ask, think, thinkMs = 4 * 60e3, subprocess, folder = s => s.header.cwd }) {
   const limits = { minutes: positive(config.minutes, 30), steps: positive(config.steps, 150), dollars: positive(config.dollars, 0.1), dollarsPro: positive(config.dollarsPro, 0.5) };
   const maxFixes = Number.isInteger(config.fixes) && config.fixes >= 0 ? Math.min(config.fixes, 5) : 2;
   const guard = makeGuard({ now, log }), store = makeStore(dir), chats = new Map();
@@ -28,29 +41,34 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
   const chat = s => { let c = chats.get(s.id); if (!c) chats.set(s.id, c = { task: undefined, denied: new Set() }); return c; };
   const save = (s, turn, card) => { if (turn !== undefined) store.card(s.id, turn, { ...card, at: now() }); return card; };
 
-  async function permission(agent, c, root, checks, where, signal, again) {
-    const fresh = checks.filter(k => !store.approved(root, k));
+  // How much of its limits a task has used, for the small gauges on screen.
+  const usage = c => { const t = c?.task; if (!t) return undefined; const ms = Math.max(0, now() - t.started - t.waited);
+    return { ms, steps: t.steps, dollars: Number(t.dollars.toFixed(4)), share: Math.min(1, Math.max(ms / (limits.minutes * 60e3), t.steps / limits.steps, t.share)) }; };
+
+  async function permission(agent, c, root, checks, where, signal, again, extras = []) {
+    const known = () => checks.every(k => store.approved(root, k)), only = known(), fresh = [...checks, ...extras].filter(k => !store.approved(root, k));
     if (!fresh.length) return true;
-    if (!again && fresh.some(k => c.denied.has(k.fingerprint))) return false;
+    // Without a yes to the harder tests, the checks that were allowed before still run.
+    if (!again && fresh.some(k => c.denied.has(k.fingerprint))) return only;
     const back = waiting(agent);
     let answer;
     try {
       answer = await ask({
-        agent, signal,
-        question: 'May TideCheck run this project\'s own checks?',
-        detail: [`Folder: ${root}`, '', ...checks.map(k => `- **${k.kind}:** \`${k.command}\`${k.folder ? ` in the folder \`${k.folder.replaceAll('`', "'")}\`` : ''}${k.detail === k.command ? '' : `, which runs \`${k.detail.replaceAll('`', "'").slice(0, 300)}\``}`), '',
-          'These are ordinary programs. They can do anything you can do on this PC, so allow them only for a project you trust.',
-          'TideCheck asks again if a command or the script behind it changes.'].join('\n'),
+        agent, signal, options: [ALLOW, ALWAYS, DENY],
+        question: only ? 'May TideCheck test this project harder?' : 'May TideCheck run this project\'s own checks?',
+        detail: (only ? [`Folder: ${root}`, '', ...extras.map(k => `- ${k.text}`), '', 'You allowed this project\'s own checks before. They run either way.', '', EVER] : [`Folder: ${root}`, '', ...checks.map(k => `- **${k.kind}:** \`${k.command}\`${k.folder ? ` in the folder \`${k.folder.replaceAll('`', "'")}\`` : ''}${k.detail === k.command ? '' : `, which runs \`${k.detail.replaceAll('`', "'").slice(0, 300)}\``}`), ...extras.map(k => `- ${k.text}`), '',
+          `These programs can do anything you can do on this PC. **${ALLOW}** asks again if a command changes. ${EVER}`]).join('\n'),
       });
     } catch { answer = undefined; } finally { back(); }
+    if (answer === ALWAYS) { store.always(root, now()); return true; }
     if (answer === ALLOW) {
       // Approve only what was shown: the files may have changed while the question was open.
       const current = await findChecks(root, where);
       if (!checks.every(k => current.some(n => n.id === k.id && n.fingerprint === k.fingerprint))) return false;
-      store.approve(root, checks); return true;
+      store.approve(root, [...checks, ...extras]); return true;
     }
     if (answer === DENY) for (const k of fresh) c.denied.add(k.fingerprint);
-    return false;
+    return only;
   }
 
   async function mayWrite(agent, root, base, signal) {
@@ -60,12 +78,54 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
         agent, signal, options: [WRITE, DENY, NEVER],
         question: 'This project has no tests. May DeepSeek write a few small ones?',
         detail: [`Folder: ${join(root, base)}`, '', 'Without tests, TideCheck cannot tell whether the work is right.',
-          '- DeepSeek adds 2 to 4 small tests to the project, and a test command if there is none.', '- It uses a little AI credit, about as much as one fix.', '- TideCheck asks you again before it runs them.'].join('\n'),
+          '- DeepSeek adds 3 to 8 small tests to the project, and a test command if there is none.', '- It uses a little AI credit, about as much as one fix.', '- TideCheck asks you again before it runs them.'].join('\n'),
       });
     } catch {} finally { back(); }
     if (answer === NEVER) store.starters(root, { never: [...store.starters(root).never, base] });
     return answer === WRITE;
   }
+
+  const topicsFor = async (root, files, c) => topicsOf((c.words ?? []).join('\n'), (await Promise.all(files.slice(0, 6).map(f => readFile(join(root, f), 'utf8').catch(() => '')))).join('\n').slice(0, 60e3));
+
+  // The user compares real answers. Nothing is decided without them.
+  async function decideWith(agent, items, signal) {
+    const back = waiting(agent), many = items.length > 1;
+    try {
+      const answers = await ask({ agent, signal, questions: items.map(e => ({
+        question: `${callText(e)}: which answer is right?`, options: [`The code: ${codeSays(e)}`, `The second opinion: ${otherSays(e)}`, UNSURE],
+        detail: [e.why, `The second opinion worked this out twice from your messages, without seeing the code. It can be wrong too, so trust your own sum${many ? 's' : ''}.`].filter(Boolean).join('\n\n'),
+      })) });
+      items.forEach((e, i) => { const a = answers?.[i]; e.asked = true; if (typeof a === 'string') e.choice = a.startsWith('The code: ') ? 'code' : a.startsWith('The second opinion: ') ? 'other' : undefined; });
+    } catch {} finally { back(); }
+  }
+
+  // Everything beyond "the tests pass": would they notice a mistake, and are the answers right?
+  async function harder({ agent, c, root, run, functions, may, stop, say, dir, strip }) {
+    const task = c.task, s = agent.session, found = {}, sources = task.scope, one = (k, cwd, ms = 60e3) => runCheck(subprocess, k, { cwd, timeoutMs: ms, signal: stop });
+    const shifted = run.map(k => ({ ...k, folder: strip(k.folder) }));
+    if (may('mistakes') || may('second')) say('Testing harder');
+    await Promise.all([
+      may('mistakes') && sources.length && inLine(() => mistakeTest({ root: dir, sources: sources.map(strip), checks: shifted, run: one, signal: stop }), stop).then(m => { if (m?.state === 'done' || m?.state === 'skipped') found.mistakes = { ...m, missed: m.missed?.slice(0, 12) }; }),
+      may('second') && (async () => {
+        const answers = list => answersOf({ root: dir, examples: list, run: one });
+        if (!task.opinion) {
+          if (!functions.length || (c.words ?? []).join('').length < 20) return;
+          const limit = AbortSignal.timeout(thinkMs), end = AbortSignal.any([stop, limit]), over = new Promise((_, no) => end.addEventListener('abort', () => no(new Error(limit.aborted ? 'not finished in time' : 'stopped')), { once: true })); over.catch(() => {});
+          let state;
+          const list = await opinion({ words: c.words, functions, answers, signal: stop, money: topicsOf((c.words ?? []).join('\n')).includes('money'), think: async b => {
+            const r = await Promise.race([think({ session: s, ...b, signal: end }), over]); if (r?.usage) spend(task, { input: r.usage.inputTokens, cached: r.usage.cacheReadTokens, output: r.usage.outputTokens }, r.model, new Date(now()), limits);
+            if (r?.failed) throw new Error('no answer');
+            return r?.text;
+          } }).catch(error => { state = 'error'; log(`TideCheck second opinion: ${error?.message ?? error}`); });
+          if (stop.aborted) return; task.opinion = list ?? []; task.second = limit.aborted ? 'late' : state ?? (list?.lost ? 'error' : list ? 'done' : 'none');
+        } else if (task.opinion.length) { const got = await answers(task.opinion); task.opinion.forEach((e, i) => { if (got[i]) { e.got = got[i]; e.verdict = judged(e, got[i]); } }); }
+        found.items = task.opinion; found.second = task.second;
+      })(),
+    ]);
+    return found;
+  }
+  const shown = (items, part, state) => items?.length || state ? { part, state, items: (items ?? []).map(e => ({ ...e, call: callText(e), code: codeSays(e), other: otherSays(e) })) } : undefined;
+  const stillWrong = items => { const e = items.find(isWrong); return e && `You chose ${otherSays(e)} for ${callText(e)}, but the code gives ${codeSays(e)}.`; };
 
   async function runAll(root, checks, signal) {
     const results = [], stop = Date.now() + TOTAL;
@@ -95,10 +155,10 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
     // Running the checks on a paused task does not end the pause.
     const paused = old?.paused ?? (old?.state === 'paused' ? old.note : undefined), saved = turn === (c.turn ?? turn) ? store.points(s.id)?.points : old?.points;
     if (!tests) { const n = await snapshot(root); tests = n.tests; }
-    const put = card => save(s, turn, { ...card, paused, folders, left, points: saved?.length ? outcome(saved, { tests, results: card.results }) : undefined });
+    const put = card => save(s, turn, { ...card, paused, folders, left, used: asked ? old?.used : usage(c), points: saved?.length ? outcome(saved, { tests, results: card.results, failed }) : undefined });
     // Folders that this task already checked stay in, so a failure there cannot disappear behind a change elsewhere.
     const where = { touched, folders: [...new Set([...(old?.folders ?? []), ...(c.task?.folders ?? [])])] };
-    let folders = where.folders, left;
+    let folders = where.folders, left, failed;
     const own = c.running = new AbortController(), stop = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
     try {
       const checks = await findChecks(root, where), task = c.task;
@@ -107,15 +167,25 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
         put({ state: 'asking', results: [], weak });
         if (await mayWrite(agent, root, base, stop)) {
           task.starter = { base, sources: want.sources.filter(f => inBase(base, f)), before: new Set(tests.keys()) };
-          return { ...put({ state: 'writing', results: [], weak }), steer: request({ ...want, sources: task.starter.sources }, saved ?? []), writing: true };
+          return { ...put({ state: 'writing', results: [], weak }), steer: request({ ...want, sources: task.starter.sources }, saved ?? [], await topicsFor(root, task.starter.sources, c)), writing: true };
         }
         (c.noStarter ??= new Set()).add(base);
       }
       if (!checks.length) return put({ state: 'unverified', note: task?.starter && !asked ? 'DeepSeek wrote no tests that TideCheck can run.' : touched ? 'TideCheck found no checks for the files that changed.' : 'This project has no checks that TideCheck can run.', results: [], weak });
       folders = [...new Set(checks.map(k => k.folder).filter(Boolean))]; if (c.task) c.task.folders = folders;
       if (checks.more) left = `${checks.more} more ${checks.more === 1 ? 'folder' : 'folders'} with checks ${checks.more === 1 ? 'was' : 'were'} not run, because TideCheck runs five at most.`;
+      const run = checks.filter(k => /^test\b/.test(k.id)), extras = [];
+      // Only the project around the change is copied, not its neighbours.
+      const at = task?.starter && !asked ? task.starter.base : new Set(run.map(k => k.folder)).size === 1 ? run[0].folder : '', part = old?.opinion?.part ?? (at && run.length && run.every(k => k.folder === at || k.folder.startsWith(at + '/')) ? at : '');
+      const strip = f => part ? f.slice(part.length + 1) : f, dir = part ? join(root, part) : root; let functions = [];
+      if (!asked && touched && task && run.length) {
+        task.scope = [...(task.touched ?? touched)].filter(f => languageOf(f) && !isTest(f) && (!part || f.startsWith(part + '/')) && (!task.starter || inBase(task.starter.base, f)));
+        if (config.mistakes !== false && task.scope.length) extras.push(HARDER.mistakes);
+        if (config.second !== false && think) { functions = await callable(dir, task.scope.map(strip)).catch(() => []); if (functions.length) extras.push(HARDER.second); }
+      }
+      const may = id => (asked || extras.includes(HARDER[id])) && store.approved(root, HARDER[id]);
       put({ state: 'asking', results: [], weak });
-      if (!await permission(agent, c, root, checks, where, stop, asked)) {
+      if (!await permission(agent, c, root, checks, where, stop, asked, extras)) {
         return put({ state: 'unverified', note: stop.aborted ? 'The checks were stopped before they started.' : 'Nobody allowed the checks, so nothing was run. Type /check to be asked again.', results: [], weak });
       }
       put({ state: 'checking', results: [], weak });
@@ -128,19 +198,40 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
       const rounds = c.task?.rounds ?? 0, d = decide({ results, left: !!left, weak: accepted ? [] : weak, rounds, maxFixes: asked ? 0 : maxFixes, lastSignature: c.task?.signature });
       // Tests that DeepSeek wrote itself can never give "Passed" until the user accepts them.
       if (task?.starter && !asked && tests.size) store.starters(root, { files: [...new Set([...store.starters(root).files, ...[...tests.keys()].filter(f => !task.starter.before.has(f))])] });
-      const own = store.starters(root), run = checks.filter(k => /^test\b/.test(k.id));
+      const own = store.starters(root), clean = results.length > 0 && results.every(r => r.status === 'passed');
       const used = [...tests.keys()].filter(f => run.some(k => !k.folder || f.startsWith(k.folder + '/'))), mine = used.length > 0 && used.every(f => own.files.includes(f));
-      let starter = mine ? { files: used, ...(SAME(own.tried?.files) === SAME(used) ? { noticed: own.tried.noticed, total: own.tried.total } : {}) } : undefined, again;
-      if (mine && task?.starter && !asked && results.every(r => r.status === 'passed')) {
-        const at = task.starter.base, all = [...new Set([...task.starter.sources, ...(touched ?? [])])].filter(f => inBase(at, f)), sources = kindOf(all, [])?.sources ?? task.starter.sources;
-        // Only this project is copied, not its neighbours.
-        const part = at && run.every(k => k.folder === at || k.folder.startsWith(at + '/')) ? at.length + 1 : 0;
-        const h = await inLine(() => hollow({ root: part ? join(root, at) : root, sources: sources.map(f => f.slice(part)), checks: run.map(k => ({ ...k, folder: k.folder.slice(part) })), run: (k, cwd) => runCheck(subprocess, k, { cwd, timeoutMs: 60e3, signal: stop }) }), stop);
-        starter = { files: used, noticed: h.noticed, total: h.total }; store.starters(root, { tried: starter });
-        if (h.state === 'weak' && !task.strengthened && rounds < maxFixes && !stop.aborted) { task.strengthened = true; again = stronger(h.noticed, h.total); }
+      let starter = mine ? { files: used, ...(SAME(own.tried?.files) === SAME(used) ? { noticed: own.tried.noticed, total: own.tried.total } : {}) } : undefined, again, empty;
+      if (starter?.total) failed = own.tried.failed;
+      const say = doing => { if (!stop.aborted) put({ state: 'checking', doing, results: [], weak }); };
+      if (mine && task?.starter && !asked && clean) {
+        const base = task.starter.base, all = [...new Set([...task.starter.sources, ...(touched ?? [])])].filter(f => inBase(base, f)), sources = kindOf(all, [])?.sources ?? task.starter.sources;
+        const h = await inLine(() => hollow({ root: dir, sources: sources.map(strip), checks: run.map(k => ({ ...k, folder: strip(k.folder) })), run: (k, cwd) => runCheck(subprocess, k, { cwd, timeoutMs: 60e3, signal: stop }) }), stop);
+        starter = { files: used, noticed: h.noticed, total: h.total }; failed = h.failed; store.starters(root, { tried: { ...starter, failed } });
+        if (h.state === 'weak') empty = h;
       }
-      if (again) return { ...put({ state: 'writing', results: results.map(brief), weak, starter }), steer: again, writing: true };
-      return { ...put({ state: mine && d.state === 'passed' ? 'partly' : d.state, results: results.map(brief), weak, accepted, starter, root: starter && root, fixes: old?.fixes ?? rounds, maxFixes }), steer: d.steer, signature: d.signature };
+      let mistakes = old?.mistakes, items = old?.opinion?.items, second = old?.opinion?.state, note;
+      try {
+        if (clean && !asked && extras.length) {
+          const more = await harder({ agent, c, root, run, functions, may, stop, say, dir, strip }); mistakes = more.mistakes; items = more.items; second = more.second;
+        } else if (clean && asked && items?.length && may('second')) {
+          const got = await answersOf({ root: dir, examples: items, run: (k, cwd) => runCheck(subprocess, k, { cwd, timeoutMs: 60e3, signal: stop }) });
+          items = items.map((e, i) => got[i] ? { ...e, got: got[i], verdict: judged(e, got[i]) } : e);
+        }
+        const doubt = clean && !stop.aborted ? (items ?? []).filter(e => isOpen(e) && (asked || !e.asked)).slice(0, 3) : [];
+        if (doubt.length) { put({ state: 'asking', results: [], weak }); await decideWith(agent, doubt, stop); }
+      } catch (error) { log(`TideCheck harder tests: ${error?.message ?? error}`); }
+      const wrong = (items ?? []).filter(isWrong), rest = { results: results.map(brief), weak, starter, mistakes, opinion: shown(items, part, second), root: starter && root };
+      if (wrong.length) note = stillWrong(items);
+      const state = wrong.length ? 'failed' : (mine || (items ?? []).some(isOpen)) && d.state === 'passed' ? 'partly' : d.state;
+      if (clean && !asked && task && !stop.aborted && rounds < maxFixes) {
+        const parts = [];
+        if (wrong.length && !task.decided) { task.decided = true; parts.push(['The user compared real answers and decided what is right:', ...wrong.map(e => `- ${callText(e)} must give ${otherSays(e)}. The code gives ${codeSays(e)}.`), 'State the cause in one sentence, fix it for every case like this, and add a test for each of these examples.'].join('\n')); }
+        const poor = mistakes?.state === 'done' && mistakes.total - mistakes.noticed > 1 && mistakes.noticed < mistakes.total * .9 ? mistakes : undefined;
+        if ((empty || poor) && !task.strengthened) { task.strengthened = true; parts.push(stronger({ empty, mistakes: poor, own: !task.starter, topics: task.starter ? [] : await topicsFor(root, task.scope, c) })); }
+        if (parts.length) again = { text: parts.join('\n\n'), doing: wrong.length ? 'Fixing and adding tests' : 'Improving the tests' };
+      }
+      if (again) return { ...put({ ...rest, state: 'writing', doing: again.doing, after: { state, note } }), steer: again.text, writing: true };
+      return { ...put({ ...rest, state, note, accepted, fixes: old?.fixes ?? rounds, maxFixes }), steer: d.steer, signature: d.signature };
     } finally { if (c.running === own) c.running = undefined; }
   }
 
@@ -158,13 +249,15 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
     // Before each step. 'pause' means: do not start this step.
     step: ({ agent, turn, step, messages }) => guard.run('step', async () => {
       const s = agent.session; if (!mine(s)) return;
-      const c = chat(s); c.turn = turn;
+      const c = chat(s); c.turn = turn; c.agent = agent;
+      // The user's own words, for the second opinion.
+      for (const m of messages ?? []) if (m.source?.kind === 'user' && !(c.heard ??= new Set()).has(m.id)) { c.heard.add(m.id); const text = (Array.isArray(m.content) ? m.content : []).map(b => b?.type === 'text' ? b.text : '').join('\n').trim(); if (text) c.words = [...(c.words ?? []), text.slice(0, 3000)].slice(-5); }
       if (step === 1) store.dropFrom(s.id, turn);
       const fresh = !c.task || step === 1 && messages.some(m => m.source?.kind === 'user');
       if (fresh) { c.task = newTask(now()); if (c.keep) c.keep = false; else if (store.points(s.id)) store.points(s.id, null); }
       const over = overLimit(c.task, limits, now());
       if (over) {
-        save(s, turn, { state: 'paused', note: `${over.text} TideCheck paused it so it cannot run away. No work was deleted.`, results: [], weak: [] });
+        save(s, turn, { state: 'paused', note: `${over.text} TideCheck paused it so it cannot run away. No work was deleted.`, results: [], weak: [], used: usage(c) });
         return 'pause';
       }
       c.task.steps++;
@@ -189,22 +282,23 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
         const current = await snapshot(root); current.root = root;
         if (!current.complete) { ok = true; return; }
         const d = diff(c.seen, current), touched = [...d.added, ...d.changed, ...d.removed].filter(isCode);
+        task.touched = new Set([...(task.touched ?? []), ...touched].filter(f => current.files.has(f)));
         if (!touched.length) {
           // DeepSeek was asked for a fix and changed nothing: the failure stands.
-          if (task.writing) { task.fixing = task.writing = false; const old = store.cards(s.id)[task.cardTurn]; save(s, turn, old?.results?.length ? { ...old, state: 'partly', root } : { ...old, state: 'unverified', note: 'DeepSeek wrote no tests, so nothing was checked.' }); }
+          if (task.writing) { task.fixing = task.writing = false; const old = store.cards(s.id)[task.cardTurn]; save(s, turn, old?.results?.length ? { ...old, state: 'partly', ...old.after, after: undefined, doing: undefined, root } : { ...old, state: 'unverified', note: 'DeepSeek wrote no tests, so nothing was checked.' }); }
           else if (task.fixing) { task.fixing = false; save(s, turn, { ...store.cards(s.id)[task.cardTurn], state: 'failed' }); }
           ok = true; return;
         }
         const wrote = task.writing; task.writing = false;
-        const result = await check(agent, turn, { signal, touched, tests: current.tests, weak: wrote ? [] : weakened(task.tests ?? new Map(), current.tests) });
+        const result = await check(agent, turn, { signal, touched, tests: current.tests, weak: wrote && task.starter ? [] : weakened(task.tests ?? new Map(), current.tests) });
         ok = true;
         if (signal?.aborted || result.note) { task.fixing = false; return; }
         const after = await snapshot(root); if (after.complete) { after.root = root; c.seen = after; }
         // From here on the new tests are protected like any other.
-        if (wrote && after.complete) task.tests = after.tests;
+        if (wrote && task.starter && after.complete) task.tests = after.tests;
         const theirs = agent.inbox?.nextStep?.some(m => m.source?.kind === 'user');
         if (result.steer && result.writing) {
-          if (theirs) { save(s, turn, { ...result, steer: undefined, writing: undefined, state: result.results.length ? 'partly' : 'unverified', note: result.results.length ? undefined : 'You wrote a new message, so no tests were written.' }); return; }
+          if (theirs) { save(s, turn, { ...result, steer: undefined, writing: undefined, doing: undefined, after: undefined, state: result.after?.state ?? 'unverified', note: result.after ? result.after.note : 'You wrote a new message, so no tests were written.' }); return; }
           task.writing = task.fixing = true; task.cardTurn = turn;
           agent.steer({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: result.steer }], source: { kind: SOURCE } });
           return;
@@ -238,24 +332,33 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
       return store.points(s.id, merge(store.points(s.id), clean(list)));
     },
     pointsOf: id => store.points(id),
+    usageOf: id => usage(chats.get(id)),
+    // DeepSeek writes a code file and has not said what "done" means: remind it, once for each task.
+    wrote(session, tool, args) {
+      const c = chats.get(session?.id), task = c?.task; if (tool !== 'write' || config.points === false || !task || task.reminded || task.starter || task.rounds || !mine(session) || store.points(session.id)) return;
+      let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { return; } }
+      if (typeof a?.file_path !== 'string' || !isCode(a.file_path.replaceAll('\\', '/'))) return;
+      task.reminded = true; c.agent?.steer({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: REMINDER }], source: { kind: SOURCE } });
+    },
     // The user changes or skips the points. Returns what DeepSeek must know.
     edit(id, list) {
       const old = store.points(id); if (!old) return undefined;
-      const points = clean(list).map(p => { const same = old.points.find(o => o.text === p.text); return same?.test ? { text: p.text, test: same.test } : { text: p.text }; });
+      const points = clean(list).map(p => { const same = old.points.find(o => o.text === p.text); return namesOf(same).length ? { ...same, text: p.text } : { text: p.text }; });
       store.points(id, points.length ? { points, edited: true } : { points: [], skipped: true });
       return points.length ? `The user changed the points that say what "done" means:\n${points.map((p, i) => `${i + 1}. ${p.text}`).join('\n')}\nWork towards these.` : 'The user does not want points for this task. Go on without them.';
     },
+    always: () => store.always('.'), askAgain: root => store.askAgain(root),
     // The next user message continues the same task, so its points stay.
     resume: session => { chat(session).keep = true; },
     accept(id, turn) {
       const card = store.cards(id)[turn];
       if (card?.state === 'partly' && card.starter) {
         if (card.root) store.starters(card.root, { files: store.starters(card.root).files.filter(f => !card.starter.files?.includes(f)) });
-        const all = !card.left && card.results.length > 0 && card.results.every(r => r.status === 'passed') && (!card.weak?.length || card.accepted);
+        const all = !card.left && card.results.length > 0 && card.results.every(r => r.status === 'passed') && (!card.weak?.length || card.accepted) && !card.opinion?.items.some(isOpen);
         const next = { ...card, starter: undefined, own: true, state: all ? 'passed' : 'partly' }; store.card(id, turn, next); return next;
       }
       if (card?.state !== 'partly' || !card.weak?.length) return card;
-      const all = !card.left && card.results.length > 0 && card.results.every(r => r.status === 'passed');
+      const all = !card.left && card.results.length > 0 && card.results.every(r => r.status === 'passed') && !card.opinion?.items.some(isOpen);
       const next = { ...card, accepted: true, state: all ? 'passed' : 'partly' };
       store.card(id, turn, next); return next;
     },

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { makeEngine, ALLOW, DENY } from './engine.js';
+import { sendOnce } from './second.js';
 import { makeGuard } from './guard.js';
 import { makeWatchdog } from './watchdog.js';
 import { goalTool, TOOL } from './goals.js';
@@ -24,26 +25,32 @@ const explain = c => [WORDS[c.state] ?? 'Not verified', c.note, c.left, ...(c.re
 export function apply(ctx, config = {}) {
   const log = text => { try { ctx.logger?.warn?.(text); } catch {} };
   const dir = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'tidecheck');
+  const models = new Map(); // which model each chat uses
   const engine = makeEngine({
     dir, config, log,
     subprocess: ctx.subprocess,
     folder: s => ctx.get('workingDirectory')?.get(s) ?? s.header.cwd,
-    async ask({ agent, signal, question, detail, options = [ALLOW, DENY] }) {
+    async ask({ agent, signal, question, detail, options = [ALLOW, DENY], questions }) {
       const service = ctx.get('userQuestions'); if (!service) return undefined;
       const late = AbortSignal.timeout(WAIT);
       const answer = await service.ask({
         agent, signal: signal ? AbortSignal.any([signal, late]) : late,
-        questions: [{ id: 'tidecheck', header: 'TideCheck', question, detail, options: options.map(label => ({ label })), ...(options[0] === ALLOW ? { intent: { kind: 'approval', approve: ALLOW, reject: DENY } } : {}) }],
+        questions: questions ? questions.map((q, i) => ({ id: `tidecheck-${i}`, header: 'TideCheck', question: q.question, detail: q.detail, options: q.options.map(label => ({ label })) })) : [{ id: 'tidecheck', header: 'TideCheck', question, detail, options: options.map(label => ({ label })), ...(options.length === 2 && options[0] === ALLOW ? { intent: { kind: 'approval', approve: ALLOW, reject: DENY } } : {}) }],
       });
-      return answer?.answers?.[0]?.selected?.[0];
+      return questions ? questions.map((_, i) => answer?.answers?.[i]?.selected?.[0]) : answer?.answers?.[0]?.selected?.[0];
+    },
+    // A separate request with the model of this chat. It carries no chat id, so it is not part of the chat or its log.
+    async think({ session, system, text, effort, signal }) {
+      const llm = ctx.get('llm'), route = models.get(session?.id); if (!llm || !route?.provider || !route.model) return undefined;
+      return sendOnce(llm, { provider: route.provider, model: route.model, system, text, effort, signal }, log);
     },
   });
   // Checks, health, and points with tool sets have their own guards, so a fault in one never switches off the others.
   const extra = makeGuard({ log }), care = makeGuard({ log }), watch = makeWatchdog(ctx, { dir, guard: care, log });
-  const { guard } = engine, models = new Map(), newest = new Map();
+  const { guard } = engine, newest = new Map();
 
   ctx.on('agent/pre-step', async (event, next) => {
-    models.set(event.agent?.session?.id, event.modelSelection?.model);
+    models.set(event.agent?.session?.id, event.modelSelection);
     if (event.step === 1) void care.run('tools', () => { const n = ctx.get('tools')?.visible?.(event.agent.ctx)?.size; if (n) watch.tools(n); });
     return await engine.step(event) === 'pause' ? { kind: 'reject' } : next();
   });
@@ -51,7 +58,9 @@ export function apply(ctx, config = {}) {
   ctx.on('agent/inbox/inserted', ({ agent, message }) => { void guard.run('new message', () => engine.interrupt(agent, message)); });
   ctx.on('session/event', (session, event) => {
     if (/^(turn|tool)\//.test(event?.type)) void care.run('open work', () => watch.event(session, event));
-    if (event?.type === 'assistant/message') void guard.run('usage', () => engine.used(session, event.data?.usage, models.get(session?.id)));
+    // The app takes no new message while it is still recording this event, so the reminder waits until that is done.
+    if (/^tool\/(call|ptc-dispatch)$/.test(event?.type) && event.data?.name === 'write' && pointsOn && !own(session)) void extra.run('reminder', async () => { await null; engine.wrote(session, event.data.name, event.data.arguments); });
+    if (event?.type === 'assistant/message') void guard.run('usage', () => engine.used(session, event.data?.usage, models.get(session?.id)?.model));
   });
   ctx.on('session/disposed', session => { models.delete(session?.id); newest.delete(session?.id); void guard.run('close', () => engine.forget(session)); });
   ctx.on('user-questions/request', async (request, next) => {
@@ -64,14 +73,15 @@ export function apply(ctx, config = {}) {
   const helper = s => s?.header?.origin === 'subagent' || s?.header?.delegationDepth > 0;
   // Deep PTC has a task card of its own.
   const own = s => { let mode; try { mode = ctx.get('sessionProjections')?.getProjections(s, ['agentPreset'])?.values?.agentPreset; } catch {} return /^deep-?ptc/i.test(String(mode ?? s?.header?.agentPreset ?? '')); };
-  let all = () => [], view, choose;
+  let all = () => [], view, choose, pointsOn = false;
   ctx.inject(['tools'], scope => {
     all = () => scope.tools.getAll(); scope.effect(() => () => { all = () => []; });
     const focus = makeFocus({ dir, hide(agent, set) {
       const deny = hiddenIn(set, all().map(t => t.name)); if (!deny.length) return;
       agent.ctx.tools.restrict({ deny });
-      agent.ctx.systemPrompt?.section?.({ name: 'tidecheck:tools', order: 9000, interpolate: false, text: `The user chose the tool set "${SETS[set].label}" for this chat, so tools for these are not available: ${words(set)}. If the task needs one, say so and suggest a new chat with the set "Everything".` });
+      agent.ctx.systemPrompt?.section?.({ name: 'tidecheck:tools', order: 9000, interpolate: false, text: `The user chose "${SETS[set].label}" for this chat, so tools for these are not available: ${words(set)}. If the task needs one, say so and suggest a new chat with "${SETS.all.label}".` });
     } });
+    if (config.points !== false) { pointsOn = true; scope.effect(() => () => { pointsOn = false; }); }
     if (config.points !== false) scope.effect(() => scope.tools.register(goalTool({ set: (agent, points) => extra.run('points', () => own(agent?.session) ? undefined : engine.points(agent, points)) })), 'tidecheck: points');
     const without = new WeakSet(), noPoints = agent => { if (config.points === false || without.has(agent)) return; without.add(agent); agent.ctx.tools.restrict({ deny: [TOOL] }); };
     scope.on('agent/created', ({ agent }) => { void extra.run('chat opened', () => {
@@ -85,7 +95,7 @@ export function apply(ctx, config = {}) {
     }); });
     view = id => {
       const list = all().map(t => ({ name: t.name, size: JSON.stringify([t.name, t.description, t.parameters]).length }));
-      return { ...focus.view(id), total: list.length, sets: Object.entries(SETS).map(([key, s]) => { const gone = new Set(hiddenIn(key, list.map(t => t.name))); return { id: key, label: s.label, hides: s.hides.length ? words(key) : '', count: gone.size, tokens: Math.round(list.filter(t => gone.has(t.name)).reduce((n, t) => n + t.size, 0) / 400) * 100 }; }) };
+      return { ...focus.view(id), total: list.length, tokens: Math.round(list.reduce((n, t) => n + t.size, 0) / 400) * 100, sets: Object.entries(SETS).map(([key, s]) => { const gone = new Set(hiddenIn(key, list.map(t => t.name))); return { id: key, label: s.label, hides: s.hides.length ? words(key) : '', count: gone.size, tokens: Math.round(list.filter(t => gone.has(t.name)).reduce((n, t) => n + t.size, 0) / 400) * 100 }; }) };
     };
     choose = ({ session, set, standard }) => standard ? focus.standard(standard) : typeof session === 'string' && focus.choose(session, set);
     scope.effect(() => () => { view = choose = undefined; });
@@ -126,7 +136,7 @@ export function apply(ctx, config = {}) {
       for await (const part of req) { text += part; if (text.length > 8192) return void reply(res, 413, { error: 'Too long' }); }
       try { return JSON.parse(text) ?? {}; } catch { return void reply(res, 400, { error: 'Invalid JSON' }); }
     };
-    route('health', 'GET', async (req, res) => reply(res, 200, { ...await watch.health(), rehearsal: watch.rehearsal() }));
+    route('health', 'GET', async (req, res) => reply(res, 200, { ...await watch.health(), rehearsal: watch.rehearsal(), always: engine.always() }));
     route('rehearsal', 'GET', (req, res) => reply(res, 200, watch.rehearsal()));
     route('rehearse', 'POST', async (req, res) => {
       const body = await json(req, res); if (!body) return;
@@ -134,9 +144,14 @@ export function apply(ctx, config = {}) {
       const error = watch.start({ spec: body.spec, plugin: body.plugin });
       reply(res, error ? 409 : 200, error ? { error } : { ok: true });
     });
+    route('ask-again', 'POST', async (req, res) => {
+      const body = await json(req, res); if (!body) return;
+      if (typeof body.folder !== 'string' || !engine.always().some(v => v.folder === body.folder)) return reply(res, 409, { error: 'This folder is no longer in the list.' });
+      engine.askAgain(body.folder); reply(res, 200, { ok: true });
+    });
     route('points', 'GET', (req, res) => {
       const id = new URL(req.url, 'http://local').searchParams.get('session'), found = id ? engine.pointsOf(id) : undefined;
-      reply(res, 200, { running: scope.agents.get(id)?.status === 'running', points: found?.points ?? [], edited: !!found?.edited });
+      reply(res, 200, { running: scope.agents.get(id)?.status === 'running', points: found?.points ?? [], edited: !!found?.edited, used: id ? engine.usageOf(id) : undefined });
     });
     route('focus', 'GET', (req, res) => reply(res, 200, view?.(new URL(req.url, 'http://local').searchParams.get('session')) ?? {}));
     route('choose', 'POST', async (req, res) => {

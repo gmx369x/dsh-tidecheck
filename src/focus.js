@@ -8,10 +8,10 @@ export const GROUPS = {
   messages: ['messengers', /^dsh_im_/], snapshots: ['settings snapshots', /^undo_/],
 };
 export const SETS = {
-  all: { label: 'Everything', hides: [] },
-  coding: { label: 'Coding', hides: ['team', 'papers', 'images', 'screens', 'messages'] },
-  research: { label: 'Research', hides: ['team', 'images', 'messages', 'snapshots'] },
-  images: { label: 'Images', hides: ['team', 'papers', 'messages', 'snapshots'] },
+  all: { label: 'All tools', hides: [] },
+  coding: { label: 'Coding tools', hides: ['team', 'papers', 'images', 'screens', 'messages'] },
+  research: { label: 'Research tools', hides: ['team', 'images', 'messages', 'snapshots'] },
+  images: { label: 'Image tools', hides: ['team', 'papers', 'messages', 'snapshots'] },
 };
 const known = id => typeof id === 'string' && Object.hasOwn(SETS, id), KEEP = 500;
 export const hiddenIn = (set, names) => { const out = (known(set) ? SETS[set].hides : []).map(g => GROUPS[g][1]); return names.filter(n => out.some(re => re.test(n))); };

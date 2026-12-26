@@ -1,5 +1,35 @@
 # Changes
 
+## 0.4.2 (26 December 2026)
+
+- The second opinion thinks less in its first round, works out up to 6 examples instead of 8, and has 4 minutes in all. Before, it could run out of time.
+- The result card says when the second opinion did not finish or gave nothing to compare. Before, it said nothing.
+- If the AI model cannot be told to think less, the second opinion is sent without that setting.
+
+## 0.4.1 (26 December 2026)
+
+- New choice "Always allow and run": no more questions about running checks in that workspace folder. The Health page lists these folders and can undo it.
+- The points above the message box take one line. Click it to see all of them.
+- The mistake test also tries rounding the wrong way.
+- For tasks about money, the second opinion is asked for examples that end in exactly half a cent, and asked once more if it gives none.
+- A point that refuses several things needs a test for each of them.
+- "In a new folder" no longer makes TideCheck ask for tests about files.
+
+## 0.4.0 (26 December 2026)
+
+- New mistake test: puts small mistakes into a copy of the code and shows how many the tests notice. Works for Python, JavaScript, TypeScript, Go and Rust.
+- New second opinion: a separate AI request works out answers without seeing the code. Where they differ, you decide which one is right.
+- Requests for tests now name cases from real life that fit the task, and ask for 3 to 8 tests.
+- A point no longer counts as covered when its test also passes on empty code.
+- New settings `mistakes` and `second` to switch the new parts off.
+
+## 0.3.1 (26 December 2026)
+
+- DeepSeek is asked more clearly to write the points that say what "done" means, and reminded once if it starts to write code without them. With the first version it often wrote none.
+- Smaller cards with small graphics: tests, points, tests that notice empty code, fixes, and time and steps.
+- The tool choice on the new-chat screen matches the buttons next to it. Its menu shows how much DeepSeek has to read with each set.
+- New look for the Health page: every plugin as a square, start times as bars, and changes on a timeline.
+
 ## 0.3.0 (26 December 2026)
 
 - New points that say what "done" means. You can change them, and the result card shows which ones a passing test covers.

@@ -23,7 +23,15 @@ export function makeStore(dir) {
       all[key] = { ...all[key], ...Object.fromEntries(checks.map(c => [c.id, c.fingerprint])) };
       write('approvals.json', all);
     },
-    approved: (root, check) => read('approvals.json')[project(root)]?.[check.id] === check.fingerprint,
+    approved: (root, check) => Object.hasOwn(read('always.json'), project(root)) || read('approvals.json')[project(root)]?.[check.id] === check.fingerprint,
+    // Folders where the user chose "Always allow and run".
+    always(root, value) {
+      const all = read('always.json'), key = project(root);
+      if (value) { all[key] = { folder: resolve(root), at: value }; write('always.json', all); }
+      return Object.values(all).filter(v => typeof v?.folder === 'string');
+    },
+    // From now on TideCheck asks again here, also about what was allowed one by one.
+    askAgain(root) { for (const file of ['always.json', 'approvals.json']) { const all = read(file), key = project(root); if (Object.hasOwn(all, key)) { delete all[key]; write(file, all); } } },
     // The last failure of each check, to recognise a problem that is older than this task.
     last: root => read('last.json')[project(root)] ?? {},
     remember(root, results) {
