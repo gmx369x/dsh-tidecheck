@@ -1,5 +1,23 @@
 # Changes
 
+## 0.4.4 (26 December 2026)
+
+- Page tests are written by a small AI request of its own. In 0.4.3 DeepSeek wrote them in the long chat, and in the first real task that took 10 minutes and 14 cents.
+- The tests cover only what you asked for in this task, usually 2 to 4 tests.
+- DeepSeek only touches the page if a test needs to read something that the page does not show. It cannot change the tests.
+- Tests that fail or prove nothing get one more look before DeepSeek is asked to fix the page. A failed test must keep its actions, so this cannot hide a mistake.
+- The result card shows what the page tests cost, and the question tells you what they cost in your last tasks.
+
+## 0.4.3 (26 December 2026)
+
+- New page check: opens a web page in a hidden Microsoft Edge, looks for errors, and plays small tests with real clicks, drags, keys and holding still. DeepSeek writes the tests. You accept them.
+- A page that opens, but that nobody tried, is **Partly checked** and not **Passed**.
+- DeepSeek is reminded once about points that no test shows.
+- Points in a language that you do not write in are sent back once.
+- The second opinion gets the points as a checklist and tries both sides of a limit, such as 100 and 101. The card says how many points it tried and names the others.
+- Strange input: the card warns when text in place of a number gives a confusing error or is accepted. This is only a warning.
+- New setting `pages` to switch the page check off.
+
 ## 0.4.2 (26 December 2026)
 
 - The second opinion thinks less in its first round, works out up to 6 examples instead of 8, and has 4 minutes in all. Before, it could run out of time.

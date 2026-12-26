@@ -40,8 +40,8 @@ function runs(text, name) {
 }
 // 'tested': the named test exists, is not skipped, and the check that runs it passed. Whether it fits the point is for the user to judge, so the card shows its name.
 // `failed` names the tests that noticed empty code. A test that also passes on empty code proves nothing about its point.
-export function outcome(points, { tests, results, failed }) {
-  const last = n => n.split(/\.|::/).at(-1), easy = n => !!failed && !failed.some(f => f === n || /^[\w.:]+$/.test(n) && f === last(n));
+export function outcome(points, { tests, results, failed, idle = [] }) {
+  const last = n => n.split(/\.|::/).at(-1), easy = n => idle.includes(n) || !!failed && !failed.some(f => f === n || /^[\w.:]+$/.test(n) && f === last(n));
   const checks = results.filter(r => /^test\b/.test(r.id)).map(r => ({ folder: r.id.includes('@') ? r.id.slice(r.id.indexOf('@') + 1) + '/' : '', ok: r.status === 'passed' }));
   return points.map(p => {
     const names = namesOf(p), covered = names.length > 0 && names.every(name => [...tests].some(([file, text]) => {
@@ -53,9 +53,22 @@ export function outcome(points, { tests, results, failed }) {
   });
 }
 
-const GUIDE = `Before you write or change code for a task, first call ${TOOL} with 1 to 5 short points that say what must be true at the end. Say what the code does for the user, with at least one tricky value and its right result, not that a file or function exists. The user watches them on screen. Say one thing in each point. When tests exist, call it again and name the tests for each point. Skip it for questions, chat and one-line edits.`;
+// Alphabets that people do not mix up with each other. A point in another one than the user writes in is no use to them.
+const LETTERS = [['Chinese or Japanese', /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu], ['Korean', /\p{Script=Hangul}/gu], ['Russian', /\p{Script=Cyrillic}/gu], ['Arabic or Urdu', /\p{Script=Arabic}/gu], ['Hindi', /\p{Script=Devanagari}/gu], ['Greek', /\p{Script=Greek}/gu], ['Thai', /\p{Script=Thai}/gu], ['Hebrew', /\p{Script=Hebrew}/gu]];
+const count = (text, re) => text.match(re)?.length ?? 0;
+export function foreign(words, points) {
+  const said = words.join('\n'), text = points.map(p => p.text).join('\n'); if (count(said, /\p{L}/gu) < 10) return undefined;
+  for (const [name, re] of LETTERS) {
+    if (count(text, re) >= 4 && !count(said, re)) return name;
+    if (count(said, re) > count(said, /\p{L}/gu) * .3 && !count(text, re)) return 'another language';
+  }
+}
+
+const GUIDE = `Before you write or change code for a task, first call ${TOOL} with 1 to 5 short points that say what must be true at the end. Say what the code does for the user, with at least one tricky value and its right result, not that a file or function exists. The user watches them on screen. Say one thing in each point. Write them in the language of the user's messages. When tests exist, call it again and name the tests for each point. Skip it for questions, chat and one-line edits.`;
 // Sent once, and only when DeepSeek starts to write code without points.
 export const REMINDER = `You started to write code without saying what "done" means. In your next step call ${TOOL} with 1 to 5 short points from the user's request, then go on with the task. Do not mention this reminder.`;
+// Sent once at the end, about points that no test shows.
+export const openPoints = (points, all) => ['No test shows these points yet:', ...points.map(p => `${all.indexOf(p) + 1}. ${p.text}`), `If a test already shows one, call ${TOOL} with the same point texts and the exact names of the tests. If not, add a small test for it. If no test can show it, leave it and tell the user in one short sentence what to look at. Do not change any other code.`].join('\n');
 export const goalTool = ({ set }) => ({
   name: TOOL,
   description: 'Shows the user what "done" means for a coding task: 1 to 5 short points they can check, in their language. Call it again with the same texts to add the exact names of the tests that show each point. The user can change the points. TideCheck decides itself which points a passing test covers. It starts nothing.',
@@ -74,6 +87,7 @@ export const goalTool = ({ set }) => ({
     if (!points.length) return 'Give at least one point with a text.';
     const now = await set(exec?.agent, points);
     if (!now) return 'Points are not needed here. Go on with the task.';
+    if (now.foreign) return `These points are in ${now.foreign}, but the user does not write in that language. Call this again with the same points in the language of the user's messages, and answer the user in that language too.`;
     if (now.skipped) return 'The user does not want points for this task. Go on without them.';
     const thin = now.points.filter(p => namesOf(p).length && namesOf(p).length < parts(p.text));
     return `The user sees these points${now.edited ? ', which the user changed' : ''}:\n${now.points.map((p, i) => `${i + 1}. ${p.text}${namesOf(p).length ? ` (${namesOf(p).length > 1 ? 'tests' : 'test'}: ${namesOf(p).join(', ')})` : ''}`).join('\n')}${thin.length ? `\nThese say more things than they name tests for: ${thin.map(p => now.points.indexOf(p) + 1).join(', ')}. If there is a test for each thing, call this again with all their names.` : ''}`;

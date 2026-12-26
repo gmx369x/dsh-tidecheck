@@ -57,6 +57,14 @@ export function makeStore(dir) {
       if (value !== undefined) write(file, value ?? {});
       const v = value === undefined ? read(file) : value; return Array.isArray(v?.points) ? v : undefined;
     },
+    // Page tests of a project, by page. `mine` marks those that the user has not accepted yet.
+    pages(root, file, tests) {
+      const all = read('pages.json'), key = project(root), now = Object.hasOwn(all, key) ? all[key] : {};
+      if (file !== undefined) { const next = { ...now, [file]: tests }; if (!tests?.length) delete next[file]; all[key] = next; write('pages.json', all); return next; }
+      return now;
+    },
+    // What the page tests of the last tasks really cost, in dollars.
+    pageCosts(value) { const all = read('page-costs.json'), list = (Array.isArray(all.list) ? all.list : []).filter(Number.isFinite); if (value === undefined) return list; const next = [...list, value].slice(-5); write('page-costs.json', { list: next }); return next; },
     // Tests that DeepSeek wrote because a project had none. They stay marked until the user accepts them.
     starters(root, value) {
       const all = read('starters.json'), key = project(root), v = Object.hasOwn(all, key) ? all[key] : undefined;

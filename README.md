@@ -1,9 +1,9 @@
 <p align="center"><img src="assets/banner.svg" width="100%" alt="TideCheck: “Done” should mean done. Runs your project’s own tests when DeepSeek says it has finished."></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.2_early-0f766e" alt="Version 0.4.2, early version">
+  <img src="https://img.shields.io/badge/version-0.4.4_early-0f766e" alt="Version 0.4.4, early version">
   <img src="https://img.shields.io/badge/DeepSeek_Harness-0.3-2563eb" alt="For DeepSeek Harness 0.3">
-  <img src="https://img.shields.io/badge/automatic_tests-180-15803d" alt="180 automatic tests">
+  <img src="https://img.shields.io/badge/automatic_tests-204-15803d" alt="204 automatic tests">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-64748b" alt="MIT licence"></a>
 </p>
 
@@ -16,6 +16,7 @@ An AI can say "Done, all works!" about code that is broken. **TideCheck does not
 - 🕵️ **Notices weakened tests.** Deleting or skipping a test does not count as a fix.
 - 🎯 **Agrees on the goal first.** You see what "done" means while DeepSeek works, and can change it.
 - 🌱 **Helps projects without tests.** DeepSeek can write a few, and TideCheck finds out whether they notice anything.
+- 🖱️ **Uses your web page like a person.** It opens the page in a hidden browser and tries clicks, drags, keys and holding still.
 - 🔬 **Tests the tests.** It puts small mistakes into a copy of the code and looks whether the tests notice.
 - ⚖️ **Gets a second opinion.** A separate AI request works out answers without seeing the code. If they differ, you decide.
 - ⏸️ **Pauses runaway tasks.** Limits for time, steps and cost.
@@ -110,6 +111,18 @@ The request also names cases from real life that fit the task: money, dates, fil
 
 The best result is **Partly checked**, because DeepSeek tested its own work. Read the tests, and press **Accept these tests** if you agree with them. After that they count like your own.
 
+### Web pages
+
+When a task changes a plain web page (an `.html` file that opens without a build step), TideCheck opens it in a hidden Microsoft Edge. It looks for errors, missing files and an empty page. If you asked for a page that works offline, it also looks for links to the internet that the page needs.
+
+If the page has buttons, keys or mouse actions, a small AI request of its own writes 2 to 6 page tests for what you asked. It reads your last messages, the points and the page, but not the rest of the chat. The tests are plain data, such as "hold the left button still on the picture for 1 second, then see that the well is on". TideCheck plays them with real mouse and key actions. A drag is tried quickly and slowly.
+
+- A test that also passes when nothing is clicked proves nothing, and the card says so.
+- If a result cannot be read from the page, for example on a canvas, DeepSeek adds a small `data-` attribute that shows it.
+- An AI wrote these tests, so the card says **Partly checked** until you accept them. They then stay with the project and cost nothing when they run again.
+- DeepSeek cannot change them. If a test that you accepted no longer fits the page, TideCheck may correct it and shows you that.
+- The card shows what the tests cost.
+
 ### Harder tests
 
 Tests that pass can still be too easy. When all checks pass, TideCheck tests harder. It asks once for each project before it starts.
@@ -124,10 +137,12 @@ Tests that pass can still be too easy. When all checks pass, TideCheck tests har
 
 **Mistake test.** TideCheck puts small mistakes into a temporary copy of the changed code, one at a time, such as `<` instead of `<=`. Then it runs the tests. Good tests fail. If more than one mistake and more than 10% are missed, DeepSeek gets one request that names them. This runs on your PC: at most 60 tries and about 45 seconds each time.
 
-**Second opinion.** A separate AI request gets your last messages and the names and inputs of the functions, but not the code inside them. It works out up to 6 answers and has 4 minutes. If it does not finish, the card says **Not finished**. TideCheck calls the real code with the same inputs, in a copy, and compares. If an answer differs, the second AI must work it out again. Only if it stays the same do you get a question:
+**Second opinion.** A separate AI request gets your last messages and the names and inputs of the functions, but not the code inside them. It also gets the points as a checklist, but your own words decide. It works out 6 to 10 answers, with one on each side of a limit such as "the first 100 units", and has 4 minutes. The card says how many points it tried and names the others. If it does not finish, the card says **Not finished**. TideCheck calls the real code with the same inputs, in a copy, and compares. If an answer differs, the second AI must work it out again. Only if it stays the same do you get a question:
 
 > **final_price(price = 10.02, percent = 25): which answer is right?**
 > The code: 7.51 · The second opinion: 7.52 · Not sure
+
+**Strange input.** TideCheck also puts the text "abc" where a number belongs. If the code stops with a confusing error, or accepts it, the card warns you. The result stays the same.
 
 If you choose the second opinion, DeepSeek must fix the code and add a test. While an answer is undecided, the card never says **Passed**.
 
@@ -197,6 +212,7 @@ It uses no AI credit, because the AI in the copy is a pretend one. It needs Wind
 | `fixes` | 2 | How often a failed check is sent back, from 0 to 5 |
 | `points` | true | Points that say what "done" means |
 | `starter` | true | Offer to write tests where a project has none |
+| `pages` | true | Page check |
 | `mistakes` | true | Mistake test |
 | `second` | true | Second opinion |
 
@@ -207,14 +223,15 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
   config: { minutes: 30, steps: 150, dollars: 0.10, dollarsPro: 0.50, fixes: 2 }
 ```
 
-**What it costs:** the checks run on your PC and use no AI credit. A fix does, and so do starter tests, because DeepSeek works on them. The second opinion is one small AI request for each coding task, or up to three if answers differ or an example is missing. In real tasks it cost 1 to 2 cents with V4 Pro, and it counts towards the cost limit. If it does not finish, it may still cost a little, which TideCheck cannot count. The points add under 400 tokens to what DeepSeek reads.
+**What it costs:** the checks run on your PC and use no AI credit. A fix does, and so do starter tests, because DeepSeek works on them. The second opinion is one small AI request for each coding task, or up to three if answers differ or an example is missing. In real tasks it cost 1 to 2 cents with V4 Pro, and it counts towards the cost limit. If it does not finish, it may still cost a little, which TideCheck cannot count. The page tests are one or two small AI requests, and sometimes a small edit of the page. The result card shows their price: in the first real task with version 0.4.4 it was 1.4 cents with V4 Pro. The points add under 400 tokens to what DeepSeek reads.
 
 ## Safety and privacy
 
 - **It asks first.** You see the exact commands before the first run. **Allow and run** asks again if a command, or a script file behind it, changes. **Always allow and run** never asks again in that workspace folder, also for new projects in it and for changed commands. Choose it only for a folder you trust. You can undo it on the Health page.
 - **Checks are ordinary programs.** They can do anything you can do on your PC, so allow them only in projects you trust.
 - **A rehearsal runs the plugin's code on your PC,** as installing it would. The copy protects your setup, not your PC, so only try plugins you trust. Your other plugins start in the copy too, and may go online as usual.
-- **Your data stays with your AI model.** Approvals and results stay on your PC, in `.dsh/tidecheck`. When TideCheck asks for a fix, the error text goes to your AI model as part of the chat. The second opinion sends your last five messages of the chat and the names and inputs of the changed functions to the same AI model, as a separate request. Set `second: false` to switch it off.
+- **The page check runs your page's own code,** in a separate hidden Edge without your sign-ins or history. The page may go online as usual. Its files are only offered to this PC while the check runs.
+- **Your data stays with your AI model.** Approvals and results stay on your PC, in `.dsh/tidecheck`. When TideCheck asks for a fix, the error text goes to your AI model as part of the chat. The second opinion sends your last five messages of the chat and the names and inputs of the changed functions to the same AI model, as a separate request. Set `second: false` to switch it off. The page tests send the same messages, the points and the page to the same AI model. Set `pages: false` to switch them off.
 - **Wrong code is kept away from harm.** The mistake test and the second opinion leave out code that deletes files, starts programs, or uses the internet, a database or your home folder, and code that uses such code. They find it by its words, so this is careful but not perfect.
 - **The second AI never gives TideCheck code to run.** Its answer is read as plain data, and a fixed small program calls your function with it.
 - **If TideCheck has a fault,** your chat goes on normally and the card says so. After three faults it switches itself off for a day.
@@ -227,7 +244,8 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
 - **Harder tests need tests that run in a copy.** Projects that need installed packages or have over 500 files are left out.
 - **A passing test may not fit its point.** TideCheck shows the name of the test, but cannot judge whether it tests the right thing.
 - **DeepSeek still decides whether to write points.** Version 0.3.1 asks more clearly than before. In its first real task, DeepSeek wrote its points before the code.
-- **Starter tests do not cover** TypeScript, web pages and code that needs a browser. Projects that need installed packages cannot be tried on empty code, and the card says so.
+- **The page check cannot judge looks.** It sees whether things react, not whether they are beautiful. It reads text and attributes, not the picture: if a page says that it is paused but still moves, TideCheck does not notice. It needs Microsoft Edge, and leaves out pages that need a build step or a server.
+- **Starter tests do not cover** TypeScript and code that needs a browser. Projects that need installed packages cannot be tried on empty code, and the card says so.
 - **A tool set hides tools, not every text about them.** Another plugin's own instructions may still mention a hidden tool. DeepSeek is told that it is not available.
 - **pytest must be installed** for tests written for pytest. Without it the card says **Not verified**.
 - **The cost limit knows only DeepSeek Flash and V4 Pro,** at the prices of 26 December 2026. It is checked between steps, so a task can go slightly over. The time and step limits work with every model.
@@ -250,6 +268,8 @@ Run `npm test`. You need [Node.js](https://nodejs.org); there is nothing else to
 | `src/protect.js` | Notices weakened tests |
 | `src/goals.js` | The points that say what "done" means |
 | `src/starter.js` | Starter tests and the run on empty code |
+| `src/page.js` | The page check |
+| `src/writer.js` | The request for page tests |
 | `src/mutate.js` | The mistake test |
 | `src/situations.js` | Cases from real life, by topic |
 | `src/second.js` | The second opinion |

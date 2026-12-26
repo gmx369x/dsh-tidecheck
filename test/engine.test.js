@@ -278,7 +278,8 @@ test('starter tests: a new message from the user comes first', async () => {
 const P = [{ text: 'Adds numbers', test: 'adds' }, { text: 'Looks nice' }];
 test('points: shown on the card, decided by the test and not by DeepSeek', async () => {
   const w = world({ files: { 'sum.test.js': "test('adds', () => { assert.equal(1, 1) })" } }); await w.begin(); await w.engine.points(w.agent, P); w.put('a.js', '1'); await w.stop();
-  assert.deepEqual(w.card().points.map(p => p.state), ['tested', 'open']); assert.equal(w.card().state, 'passed');
+  assert.match(w.steers[0].content[0].text, /2\. Looks nice/); await w.stop(); // reminded once about the open point
+  assert.deepEqual(w.card().points.map(p => p.state), ['tested', 'open']); assert.equal(w.card().state, 'passed'); assert.equal(w.steers.length, 1);
 });
 test('points: a failed check proves nothing', async () => {
   const w = world({ outcomes: [1], config: { fixes: 0 }, files: { 'sum.test.js': "test('adds', () => { assert.equal(1, 1) })" } }); await w.begin(); await w.engine.points(w.agent, P); w.put('a.js', '1'); await w.stop();
