@@ -54,23 +54,7 @@ A card under DeepSeek's answer. The plugin writes it, not the AI.
 
 ## How it works
 
-```mermaid
-flowchart TD
-    A([DeepSeek says it is done]) --> B{Did code change?}
-    B -- No --> Z([No card])
-    B -- Yes --> C[Find the project's checks]
-    C -- None found --> N([Not verified])
-    C --> D{Did you allow them?}
-    D -- No --> N
-    D -- Yes --> E[Run the checks]
-    E -- All pass --> F{Tests weakened?}
-    F -- No --> P([Passed])
-    F -- Yes --> Q([Partly checked])
-    E -- Something fails --> G{Tries left?}
-    G -- Yes --> H[Send the error to DeepSeek]
-    H --> A
-    G -- No --> X([Failed])
-```
+<p align="center"><img src="assets/how-it-works.svg" width="100%" alt="1: DeepSeek says it is done and code files changed. 2: TideCheck finds the project's checks. 3: You allow them once, until they change. 4: The checks run on your PC. If something fails, DeepSeek gets the error and up to 2 tries. Then you see Passed, Partly checked, Failed, Not verified or Paused."></p>
 
 ### What it can check
 

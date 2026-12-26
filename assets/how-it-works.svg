@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="How TideCheck works: DeepSeek says it is done, checks are found, you allow them, the checks run. If something fails, DeepSeek gets the error and up to 2 tries. Then a card shows the result.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#071426"/><stop offset="1" stop-color="#0d3047"/></linearGradient>
+    <marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#5eead4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#fca5a5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <style>text{font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}</style>
+  </defs>
+  <rect width="1280" height="420" rx="22" fill="url(#bg)"/>
+  <rect x="40" y="40" width="270" height="138" rx="16" fill="#ffffff" fill-opacity=".06" stroke="#5eead4" stroke-opacity=".35" stroke-width="1.5"/>
+  <circle cx="76" cy="74" r="16" fill="#5eead4"/><text x="76" y="81" font-size="20" font-weight="700" text-anchor="middle" fill="#071426">1</text>
+  <text x="60" y="125" font-size="25" font-weight="600" fill="#f0fdfa">DeepSeek: “Done!”</text><text x="60" y="156" font-size="20" fill="#b8d3dd">and code files changed</text>
+  <rect x="350" y="40" width="270" height="138" rx="16" fill="#ffffff" fill-opacity=".06" stroke="#5eead4" stroke-opacity=".35" stroke-width="1.5"/>
+  <circle cx="386" cy="74" r="16" fill="#5eead4"/><text x="386" y="81" font-size="20" font-weight="700" text-anchor="middle" fill="#071426">2</text>
+  <text x="370" y="125" font-size="25" font-weight="600" fill="#f0fdfa">Checks are found</text><text x="370" y="156" font-size="20" fill="#b8d3dd">tests, style, types, build</text>
+  <path d="M315 109h28" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" marker-end="url(#m)"/>
+  <rect x="660" y="40" width="270" height="138" rx="16" fill="#ffffff" fill-opacity=".06" stroke="#5eead4" stroke-opacity=".35" stroke-width="1.5"/>
+  <circle cx="696" cy="74" r="16" fill="#5eead4"/><text x="696" y="81" font-size="20" font-weight="700" text-anchor="middle" fill="#071426">3</text>
+  <text x="680" y="125" font-size="25" font-weight="600" fill="#f0fdfa">You allow them</text><text x="680" y="156" font-size="20" fill="#b8d3dd">once, until they change</text>
+  <path d="M625 109h28" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" marker-end="url(#m)"/>
+  <rect x="970" y="40" width="270" height="138" rx="16" fill="#ffffff" fill-opacity=".06" stroke="#5eead4" stroke-opacity=".35" stroke-width="1.5"/>
+  <circle cx="1006" cy="74" r="16" fill="#5eead4"/><text x="1006" y="81" font-size="20" font-weight="700" text-anchor="middle" fill="#071426">4</text>
+  <text x="990" y="125" font-size="25" font-weight="600" fill="#f0fdfa">Checks run</text><text x="990" y="156" font-size="20" fill="#b8d3dd">on your own PC</text>
+  <path d="M935 109h28" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" marker-end="url(#m)"/>
+  <path d="M1105 184v24a18 18 0 0 1-18 18H193a18 18 0 0 1-18-18v-20" stroke="#fca5a5" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round" fill="none"/>
+  <path d="M175 196v-9" stroke="#fca5a5" stroke-width="3" fill="none" stroke-linecap="round" marker-end="url(#r)"/>
+  <text x="640" y="262" font-size="22" text-anchor="middle" fill="#fecaca">Something fails? DeepSeek gets the error and up to 2 tries.</text>
+  <path d="M40 292H1240" stroke="#ffffff" stroke-opacity=".12" stroke-width="1.5"/>
+  <text x="40" y="360" font-size="22" font-weight="600" fill="#f0fdfa">Then you see:</text>
+  <rect x="206" y="328" width="164" height="50" rx="25" fill="#4ade80" fill-opacity=".12" stroke="#4ade80" stroke-opacity=".6" stroke-width="1.5"/><path transform="translate(236 353)" d="M-7 0l5 5 10-11" stroke="#4ade80" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="256" y="361" font-size="22" font-weight="600" fill="#4ade80">Passed</text>
+  <rect x="396" y="328" width="238" height="50" rx="25" fill="#fbbf24" fill-opacity=".12" stroke="#fbbf24" stroke-opacity=".6" stroke-width="1.5"/><path transform="translate(426 353)" d="M0 -8v9M0 7v.5" stroke="#fbbf24" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="446" y="361" font-size="22" font-weight="600" fill="#fbbf24">Partly checked</text>
+  <rect x="660" y="328" width="152" height="50" rx="25" fill="#f87171" fill-opacity=".12" stroke="#f87171" stroke-opacity=".6" stroke-width="1.5"/><path transform="translate(690 353)" d="M-6 -6l12 12M6 -6l-12 12" stroke="#f87171" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="710" y="361" font-size="22" font-weight="600" fill="#f87171">Failed</text>
+  <rect x="838" y="328" width="212" height="50" rx="25" fill="#a9bccb" fill-opacity=".12" stroke="#a9bccb" stroke-opacity=".6" stroke-width="1.5"/><path transform="translate(868 353)" d="M-7 0h14" stroke="#a9bccb" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="888" y="361" font-size="22" font-weight="600" fill="#a9bccb">Not verified</text>
+  <rect x="1076" y="328" width="164" height="50" rx="25" fill="#fbbf24" fill-opacity=".12" stroke="#fbbf24" stroke-opacity=".6" stroke-width="1.5"/><path transform="translate(1106 353)" d="M-4 -6v12M4 -6v12" stroke="#fbbf24" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="1126" y="361" font-size="22" font-weight="600" fill="#fbbf24">Paused</text>
+</svg>
