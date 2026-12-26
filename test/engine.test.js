@@ -18,7 +18,7 @@ function world({ outcomes = [0], answer = 'Allow and run', files = {}, script = 
   w.agent = { session, inbox: { nextStep: [] }, steer: m => w.steers.push(m) };
   w.engine = makeEngine({
     dir: tempDir(), config, now: () => w.clock, log: t => w.logs.push(t),
-    ask: async q => { w.asked.push(q); if (answer instanceof Error) throw answer; return answer; },
+    ask: async q => { w.asked.push(q); if (w.reply) return w.reply(q); if (answer instanceof Error) throw answer; return answer; },
     subprocess: { spawn: spec => { w.specs.push(spec);
       const o = outcomes[Math.min(w.runs++, outcomes.length - 1)];
       if (o instanceof Error) throw o;
@@ -212,4 +212,112 @@ test('one folder over the limit reads as one', async () => {
 test('folders that were left out make it Partly checked', async () => {
   const w = world({ script: null }); await w.begin(); for (let i = 0; i < 7; i++) w.put(`p${i}/test_a.py`, PYT); await w.stop();
   assert.equal(w.engine.accept('s1', 1)?.state, 'partly'); assert.equal(w.card().state, 'partly'); assert.match(w.card().left, /2 more folders/);
+});
+
+// Starter tests and points. Each answer goes with a word of its question.
+const OK2 = { code: 0, text: 'tests 2\npass 2\nfail 0' }, EMPTY = { code: 1, text: 'tests 2\npass 0\nfail 2' }, BLIND = { code: 0, text: 'tests 2\npass 2\nfail 0' };
+const fresh = (options = {}, yes = 'Yes, write tests') => { const w = world({ script: '', ...options }); w.reply = q => /no tests/.test(q.question) ? yes : 'Allow and run'; return w; };
+const writeTests = w => { w.put('package.json', '{"scripts":{"test":"node --test"}}'); w.put('sum.test.js', "test('adds', () => { assert.equal(1, 1) });\ntest('odd', () => { assert.ok(1) });"); };
+const code = (w, t = 'exports.add = (a, b) => a + b;') => w.put('sum.js', t);
+
+test('starter tests: asks, writes, runs, tries them on empty code, and says Partly checked', async () => {
+  const w = fresh({ outcomes: [OK2, OK2, EMPTY] }); await w.begin(); code(w); await w.stop();
+  assert.equal(w.steers.length, 1); assert.match(w.steers[0].content[0].text, /2 to 4 small tests/); assert.equal(w.card().state, 'writing'); assert.equal(w.runs, 0);
+  await w.next(2); writeTests(w); await w.stop();
+  assert.equal(w.runs, 3); assert.equal(w.steers.length, 1); assert.equal(w.asked.length, 2);
+  assert.equal(w.card().state, 'partly'); assert.equal(w.card().starter.noticed, 2); assert.equal(w.card().starter.total, 2);
+  assert.notEqual(w.specs[1].cwd, w.root); assert.equal(w.logs.length, 0);
+});
+test('starter tests: they stay Partly checked in the next task, until the user accepts them', async () => {
+  const w = fresh({ outcomes: [OK2, OK2, EMPTY, OK2] }); await w.begin(); code(w); await w.stop(); await w.next(2); writeTests(w); await w.stop();
+  await w.begin(); code(w, 'exports.add = (a, b) => b + a;'); await w.stop();
+  assert.equal(w.runs, 4); assert.equal(w.card().state, 'partly'); assert.ok(w.card().starter);
+  assert.equal(w.engine.accept('s1', 2).state, 'passed');
+  await w.begin(); code(w, 'exports.add = (a, b) => b + a + 0;'); await w.stop(); assert.equal(w.card().state, 'passed'); assert.equal(w.card().starter, undefined);
+});
+test('starter tests: weak ones go back once, and only once', async () => {
+  const w = fresh({ outcomes: [OK2, OK2, BLIND] }); await w.begin(); code(w); await w.stop(); await w.next(2); writeTests(w); await w.stop();
+  assert.equal(w.steers.length, 2); assert.match(w.steers[1].content[0].text, /Only 0 of 2 noticed/); assert.equal(w.card().state, 'writing');
+  await w.next(3); w.put('sum.test.js', "test('adds', () => { assert.equal(1, 1) });"); await w.stop();
+  assert.equal(w.steers.length, 2); assert.equal(w.card().state, 'partly'); assert.deepEqual(w.card().weak, []); assert.equal(w.card().starter.noticed, 0);
+});
+test('starter tests: when nothing is improved, the first result stands', async () => {
+  const w = fresh({ outcomes: [OK2, OK2, BLIND] }); await w.begin(); code(w); await w.stop(); await w.next(2); writeTests(w); await w.stop(); await w.next(3); await w.stop();
+  assert.equal(w.card().state, 'partly'); assert.equal(w.steers.length, 2);
+  assert.equal(w.engine.accept('s1', 1).state, 'passed');
+});
+test('starter tests: a mistake they find is sent back like any other', async () => {
+  const w = fresh({ outcomes: [{ code: 1, text: 'tests 2\npass 1\nfail 1' }, OK2, OK2, EMPTY] }); await w.begin(); code(w); await w.stop(); await w.next(2); writeTests(w); await w.stop();
+  assert.match(w.steers[1].content[0].text, /they failed/); assert.equal(w.card().state, 'fixing');
+  await w.next(3); code(w, 'exports.add = (a, b) => a + b; // fixed'); await w.stop(); assert.equal(w.card().state, 'partly'); assert.equal(w.card().fixes, 1);
+});
+test('starter tests: once written, loosening them is noticed', async () => {
+  const w = fresh({ outcomes: [{ code: 1, text: 'tests 2\npass 1\nfail 1' }, OK2, OK2, EMPTY] }); await w.begin(); code(w); await w.stop(); await w.next(2); writeTests(w); await w.stop();
+  await w.next(3); w.put('sum.test.js', "test('adds', () => { assert.equal(1, 1) });"); await w.stop(); assert.equal(w.card().weak[0].why, 'fewer tests');
+});
+test('starter tests: Not now holds for this chat, Never for this project', async () => {
+  let w = fresh({}, 'Not now'); await w.begin(); code(w); await w.stop(); assert.equal(w.card().state, 'unverified'); assert.equal(w.steers.length, 0);
+  await w.begin(); code(w, 'exports.a = 12;'); await w.stop(); assert.equal(w.asked.length, 1);
+  w = fresh({}, 'Never in this project'); await w.begin(); code(w); await w.stop(); w.engine.forget(w.agent.session); await w.begin(); code(w, 'exports.a = 12;'); await w.stop(); assert.equal(w.asked.length, 1);
+});
+test('starter tests: no answer, switched off, a web page, or tests already there: nothing is written', async () => {
+  let w = fresh(); w.reply = () => { throw new Error('closed'); }; await w.begin(); code(w); await w.stop(); assert.equal(w.steers.length, 0); assert.equal(w.card().state, 'unverified'); assert.equal(w.engine.guard.off(), false);
+  w = fresh({ config: { starter: false } }); await w.begin(); code(w); await w.stop(); assert.equal(w.asked.length, 0);
+  w = fresh(); await w.begin(); w.put('index.html', '<p>'); code(w); await w.stop(); assert.equal(w.asked.length, 0);
+  w = fresh({ files: { 'old.test.js': 'test("a", () => {})' } }); await w.begin(); code(w); await w.stop(); assert.equal(w.asked.length, 0);
+});
+test('starter tests: DeepSeek writes none', async () => {
+  let w = fresh(); await w.begin(); code(w); await w.stop(); await w.next(2); await w.stop(); assert.equal(w.card().state, 'unverified'); assert.match(w.card().note, /wrote no tests/); assert.equal(w.steers.length, 1);
+  w = fresh(); await w.begin(); code(w); await w.stop(); await w.next(2); code(w, 'exports.b = 12345;'); await w.stop(); assert.equal(w.card().state, 'unverified'); assert.match(w.card().note, /no tests that TideCheck can run/); assert.equal(w.steers.length, 1);
+});
+test('starter tests: a new message from the user comes first', async () => {
+  const w = fresh(); w.reply = () => { w.agent.inbox.nextStep.push({ source: { kind: 'user' } }); return 'Yes, write tests'; }; await w.begin(); code(w); await w.stop();
+  assert.equal(w.steers.length, 0); assert.equal(w.card().state, 'unverified');
+});
+
+const P = [{ text: 'Adds numbers', test: 'adds' }, { text: 'Looks nice' }];
+test('points: shown on the card, decided by the test and not by DeepSeek', async () => {
+  const w = world({ files: { 'sum.test.js': "test('adds', () => { assert.equal(1, 1) })" } }); await w.begin(); await w.engine.points(w.agent, P); w.put('a.js', '1'); await w.stop();
+  assert.deepEqual(w.card().points.map(p => p.state), ['tested', 'open']); assert.equal(w.card().state, 'passed');
+});
+test('points: a failed check proves nothing', async () => {
+  const w = world({ outcomes: [1], config: { fixes: 0 }, files: { 'sum.test.js': "test('adds', () => { assert.equal(1, 1) })" } }); await w.begin(); await w.engine.points(w.agent, P); w.put('a.js', '1'); await w.stop();
+  assert.deepEqual(w.card().points.map(p => p.state), ['open', 'open']);
+});
+test('points: a new task starts without old ones, Continue keeps them', async () => {
+  const w = world(); await w.begin(); await w.engine.points(w.agent, P); w.engine.resume(w.agent.session); await w.begin(); assert.equal(w.engine.pointsOf('s1').points.length, 2);
+  await w.begin(); assert.equal(w.engine.pointsOf('s1'), undefined);
+});
+test('points: the user can change or skip them, and DeepSeek hears it', async () => {
+  const w = world(); await w.begin(); assert.equal(w.engine.edit('s1', ['x']), undefined); await w.engine.points(w.agent, P);
+  assert.match(w.engine.edit('s1', ['Adds numbers', 'Mine']), /1\. Adds numbers\n2\. Mine/); assert.deepEqual(w.engine.pointsOf('s1').points, [P[0], { text: 'Mine' }]);
+  await w.engine.points(w.agent, [{ text: 'Easier' }]); assert.equal(w.engine.pointsOf('s1').points.length, 2);
+  assert.match(w.engine.edit('s1', []), /does not want/); assert.equal((await w.engine.points(w.agent, P)).skipped, true);
+});
+test('points: not for helpers, and off when switched off', async () => {
+  let w = world(); w.agent.session.header.origin = 'subagent'; await w.begin(); assert.equal(await w.engine.points(w.agent, P), undefined);
+  w = world({ config: { points: false } }); await w.begin(); assert.equal(await w.engine.points(w.agent, P), undefined); assert.equal(await w.engine.points(undefined, P), undefined);
+});
+test('points: running the checks again on an old card keeps that card\'s points', async () => {
+  const w = world({ files: { 'sum.test.js': "test('adds', () => { assert.equal(1, 1) })" } }); await w.begin(); await w.engine.points(w.agent, P); w.put('a.js', '1'); await w.stop();
+  await w.begin(); await w.engine.points(w.agent, [{ text: 'Other' }]); await w.engine.checkNow(w.agent, { turn: 1 }); assert.deepEqual(w.card(1).points.map(p => p.text), ['Adds numbers', 'Looks nice']);
+});
+
+// Several projects in one folder, like the app's default workspace.
+const OTHER = { 'runway/test_runway.py': 'class T(TestCase):\n    def test_a(self): self.assertTrue(1)\n', 'runway/runway.py': 'x = 1\n' };
+const app = (w, f, t) => w.put(`shop/${f}`, t), appTests = w => { app(w, 'package.json', '{"scripts":{"test":"node --test"}}'); app(w, 'sum.test.js', "test('adds', () => { assert.equal(1, 1) });\ntest('odd', () => { assert.ok(1) });"); };
+test('starter tests: another project in the same folder has tests, this one does not', async () => {
+  const w = fresh({ files: OTHER, outcomes: [OK2, OK2, EMPTY, OK2] }); await w.begin(); app(w, 'sum.js', 'exports.add = (a, b) => a + b;'); await w.stop();
+  assert.match(w.asked[0].question, /no tests/); assert.match(w.asked[0].detail, /shop/); await w.next(2); appTests(w); await w.stop();
+  assert.equal(w.card().state, 'partly'); assert.deepEqual(w.card().starter.files, ['shop/sum.test.js']); assert.equal(w.card().starter.noticed, 2); assert.equal(w.logs.length, 0);
+  await w.begin(); app(w, 'sum.js', 'exports.add = (a, b) => b + a;'); await w.stop(); assert.equal(w.card().state, 'partly');
+  assert.equal(w.engine.accept('s1', 2).state, 'passed');
+});
+test('starter tests: Never counts for one project only', async () => {
+  const w = fresh({ files: OTHER }, 'Never in this project'); await w.begin(); app(w, 'sum.js', '1'); await w.stop(); w.engine.forget(w.agent.session);
+  await w.begin(); app(w, 'sum.js', '12'); await w.stop(); assert.equal(w.asked.length, 1);
+  await w.begin(); w.put('blog/post.js', '1'); await w.stop(); assert.equal(w.asked.length, 2);
+});
+test('starter tests: code in src with tests beside it is one project', async () => {
+  const w = fresh({ files: { 'tests/a.test.js': 'test("a", () => {})' } }); await w.begin(); w.put('src/a.js', '1'); await w.stop(); assert.equal(w.asked.filter(q => /no tests/.test(q.question)).length, 0);
 });

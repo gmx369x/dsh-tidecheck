@@ -1,5 +1,11 @@
 # Changes
 
+## 0.3.0 (26 December 2026)
+
+- New points that say what "done" means. You can change them, and the result card shows which ones a passing test covers.
+- New starter tests: where a project has none, DeepSeek can write a few. TideCheck also runs them on empty code to find out whether they notice anything.
+- New tool sets: hide tools that a chat does not need.
+
 ## 0.2.1 (26 December 2026)
 
 - **Try an update first** gets the newest version from where the plugin was installed. Before, it asked the npm registry also for plugins from GitHub.

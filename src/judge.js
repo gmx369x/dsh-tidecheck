@@ -24,7 +24,7 @@ export function judge(before, after, { target }) {
   for (const c of after.chats) if (c.retried && !before.chats.find(b => b.name === c.name)?.retried) notes.push(`The pretend chat "${c.name}" worked only on the second try. ${c.retried}`);
   for (const f of fresh(before.errors, after.errors).slice(0, 3)) notes.push(`${name(f)} wrote a new error in the log, but everything kept working. ${f.text}`);
   const more = after.tools - before.tools;
-  if (more) notes.push(`DeepSeek has to read ${Math.abs(more)} ${more > 0 ? 'more' : 'fewer'} tools in every chat.`);
+  if (more) notes.push(`DeepSeek has to read ${Math.abs(more)} ${more > 0 ? 'more' : 'fewer'} ${Math.abs(more) === 1 ? 'tool' : 'tools'} in every chat.`);
   if (!after.screen.tested || !before.screen.tested) notes.push('The screen was not tested, because Microsoft Edge could not be used.');
   return result(late.length ? 'slower' : 'safe', [...late, ...notes], late.length ? target : undefined);
 }

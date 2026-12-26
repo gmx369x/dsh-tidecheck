@@ -43,5 +43,18 @@ export function makeStore(dir) {
       if (old.length) { for (const k of old) delete all[k]; write(cardFile(session), all); }
     },
     cards: session => read(cardFile(session)),
+    // The points of the current task of a chat.
+    points(session, value) {
+      const file = `points/${id(session)}.json`;
+      if (value !== undefined) write(file, value ?? {});
+      const v = value === undefined ? read(file) : value; return Array.isArray(v?.points) ? v : undefined;
+    },
+    // Tests that DeepSeek wrote because a project had none. They stay marked until the user accepts them.
+    starters(root, value) {
+      const all = read('starters.json'), key = project(root), v = Object.hasOwn(all, key) ? all[key] : undefined;
+      const now = { files: Array.isArray(v?.files) ? v.files : [], never: Array.isArray(v?.never) ? v.never : [], tried: v?.tried };
+      if (value === undefined) return now;
+      all[key] = { ...now, ...value }; write('starters.json', all); return all[key];
+    },
   };
 }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-tidecheck",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "TideCheck: checks changed code before DeepSeek calls it done, stops runaway tasks and shows an honest result.",
   "license": "MIT",
   "repository": {
@@ -48,6 +48,6 @@
     "react": "^18.2.0 || ^19.0.0"
   },
   "scripts": {
-    "test": "node --test test/unit.test.js test/engine.test.js test/health.test.js test/rehearse.test.js"
+    "test": "node --test test/unit.test.js test/engine.test.js test/health.test.js test/rehearse.test.js test/quality.test.js"
   }
 }

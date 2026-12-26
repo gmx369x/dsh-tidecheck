@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { makeEngine, ALLOW, DENY } from './engine.js';
 import { makeGuard } from './guard.js';
 import { makeWatchdog } from './watchdog.js';
+import { goalTool, TOOL } from './goals.js';
+import { SETS, hiddenIn, makeFocus, words } from './focus.js';
 
 export const name = 'dsh-tidecheck';
 export const inject = ['subprocess'];
@@ -26,18 +28,18 @@ export function apply(ctx, config = {}) {
     dir, config, log,
     subprocess: ctx.subprocess,
     folder: s => ctx.get('workingDirectory')?.get(s) ?? s.header.cwd,
-    async ask({ agent, signal, question, detail }) {
+    async ask({ agent, signal, question, detail, options = [ALLOW, DENY] }) {
       const service = ctx.get('userQuestions'); if (!service) return undefined;
       const late = AbortSignal.timeout(WAIT);
       const answer = await service.ask({
         agent, signal: signal ? AbortSignal.any([signal, late]) : late,
-        questions: [{ id: 'tidecheck', header: 'TideCheck', question, detail, options: [{ label: ALLOW }, { label: DENY }], intent: { kind: 'approval', approve: ALLOW, reject: DENY } }],
+        questions: [{ id: 'tidecheck', header: 'TideCheck', question, detail, options: options.map(label => ({ label })), ...(options[0] === ALLOW ? { intent: { kind: 'approval', approve: ALLOW, reject: DENY } } : {}) }],
       });
       return answer?.answers?.[0]?.selected?.[0];
     },
   });
-  // Checks and health have their own guards, so a fault in one never switches off the other.
-  const care = makeGuard({ log }), watch = makeWatchdog(ctx, { dir, guard: care, log });
+  // Checks, health, and points with tool sets have their own guards, so a fault in one never switches off the others.
+  const extra = makeGuard({ log }), care = makeGuard({ log }), watch = makeWatchdog(ctx, { dir, guard: care, log });
   const { guard } = engine, models = new Map(), newest = new Map();
 
   ctx.on('agent/pre-step', async (event, next) => {
@@ -58,6 +60,36 @@ export function apply(ctx, config = {}) {
     try { return await next(); } finally { try { back(); } catch {} }
   });
 
+  // Points and tool sets. Without the tools service the rest still works.
+  const helper = s => s?.header?.origin === 'subagent' || s?.header?.delegationDepth > 0;
+  // Deep PTC has a task card of its own.
+  const own = s => { let mode; try { mode = ctx.get('sessionProjections')?.getProjections(s, ['agentPreset'])?.values?.agentPreset; } catch {} return /^deep-?ptc/i.test(String(mode ?? s?.header?.agentPreset ?? '')); };
+  let all = () => [], view, choose;
+  ctx.inject(['tools'], scope => {
+    all = () => scope.tools.getAll(); scope.effect(() => () => { all = () => []; });
+    const focus = makeFocus({ dir, hide(agent, set) {
+      const deny = hiddenIn(set, all().map(t => t.name)); if (!deny.length) return;
+      agent.ctx.tools.restrict({ deny });
+      agent.ctx.systemPrompt?.section?.({ name: 'tidecheck:tools', order: 9000, interpolate: false, text: `The user chose the tool set "${SETS[set].label}" for this chat, so tools for these are not available: ${words(set)}. If the task needs one, say so and suggest a new chat with the set "Everything".` });
+    } });
+    if (config.points !== false) scope.effect(() => scope.tools.register(goalTool({ set: (agent, points) => extra.run('points', () => own(agent?.session) ? undefined : engine.points(agent, points)) })), 'tidecheck: points');
+    const without = new WeakSet(), noPoints = agent => { if (config.points === false || without.has(agent)) return; without.add(agent); agent.ctx.tools.restrict({ deny: [TOOL] }); };
+    scope.on('agent/created', ({ agent }) => { void extra.run('chat opened', () => {
+      if (helper(agent.session)) noPoints(agent); else focus.opened(agent.session.id, agent);
+    }); }, { global: true });
+    // The mode and the set are fixed with the first message, before DeepSeek reads its tools.
+    scope.on('agent/inbox/inserted', ({ agent, message }) => { void extra.run('tool set', () => {
+      if (message?.source?.kind !== 'user' || helper(agent.session)) return;
+      if (own(agent.session)) noPoints(agent);
+      if (!agent.session.surface?.nodes?.length) focus.first(agent.session.id, agent);
+    }); });
+    view = id => {
+      const list = all().map(t => ({ name: t.name, size: JSON.stringify([t.name, t.description, t.parameters]).length }));
+      return { ...focus.view(id), total: list.length, sets: Object.entries(SETS).map(([key, s]) => { const gone = new Set(hiddenIn(key, list.map(t => t.name))); return { id: key, label: s.label, hides: s.hides.length ? words(key) : '', count: gone.size, tokens: Math.round(list.filter(t => gone.has(t.name)).reduce((n, t) => n + t.size, 0) / 400) * 100 }; }) };
+    };
+    choose = ({ session, set, standard }) => standard ? focus.standard(standard) : typeof session === 'string' && focus.choose(session, set);
+    scope.effect(() => () => { view = choose = undefined; });
+  });
   // These parts exist only where the app has a screen.
   ctx.inject(['commands'], scope => {
     scope.effect(() => scope.commands.register({
@@ -91,7 +123,7 @@ export function apply(ctx, config = {}) {
     const json = async (req, res) => {
       if (!req.headers['content-type']?.startsWith('application/json')) return void reply(res, 415, { error: 'JSON is required' });
       let text = '';
-      for await (const part of req) { text += part; if (text.length > 4096) return void reply(res, 413, { error: 'Too long' }); }
+      for await (const part of req) { text += part; if (text.length > 8192) return void reply(res, 413, { error: 'Too long' }); }
       try { return JSON.parse(text) ?? {}; } catch { return void reply(res, 400, { error: 'Invalid JSON' }); }
     };
     route('health', 'GET', async (req, res) => reply(res, 200, { ...await watch.health(), rehearsal: watch.rehearsal() }));
@@ -102,9 +134,24 @@ export function apply(ctx, config = {}) {
       const error = watch.start({ spec: body.spec, plugin: body.plugin });
       reply(res, error ? 409 : 200, error ? { error } : { ok: true });
     });
+    route('points', 'GET', (req, res) => {
+      const id = new URL(req.url, 'http://local').searchParams.get('session'), found = id ? engine.pointsOf(id) : undefined;
+      reply(res, 200, { running: scope.agents.get(id)?.status === 'running', points: found?.points ?? [], edited: !!found?.edited });
+    });
+    route('focus', 'GET', (req, res) => reply(res, 200, view?.(new URL(req.url, 'http://local').searchParams.get('session')) ?? {}));
+    route('choose', 'POST', async (req, res) => {
+      const body = await json(req, res); if (!body) return;
+      choose?.(body) ? reply(res, 200, { ok: true }) : reply(res, 409, { error: 'The tools of a chat are fixed after its first message. Start a new chat to change them.' });
+    });
     route('act', 'POST', async (req, res) => {
       const body = await json(req, res); if (!body) return;
       const { session, turn, action } = body;
+      if (action === 'points' && typeof session === 'string') {
+        const text = Array.isArray(body.points) ? engine.edit(session, body.points) : undefined; if (!text) return reply(res, 409, { error: 'These points are gone. A new task has started.' });
+        const agent = scope.agents.get(session);
+        if (agent?.status === 'running') agent.steer({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'plugin:dsh-tidecheck' } });
+        return reply(res, 200, { ok: true });
+      }
       if (typeof session !== 'string' || !Number.isInteger(turn)) return reply(res, 400, { error: 'Unknown chat' });
       if (action === 'accept') { engine.accept(session, turn); return reply(res, 200, { ok: true }); }
       const agent = scope.agents.get(session);
@@ -112,6 +159,7 @@ export function apply(ctx, config = {}) {
       if (agent.status === 'running') return reply(res, 409, { error: 'DeepSeek is still working.' });
       if (action === 'run') { void engine.checkNow(agent, { turn }); return reply(res, 200, { ok: true }); }
       if (action === 'continue') {
+        engine.resume(agent.session);
         agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: await care.run('interrupted', () => watch.cut(session)) ? RESUME : 'Continue' }], source: { kind: 'user' } });
         return reply(res, 200, { ok: true });
       }
