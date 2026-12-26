@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-label="TideCheck. Done should mean done. A plugin for DeepSeek Harness.">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#071426"/><stop offset="1" stop-color="#0d3047"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#5eead4" stop-opacity=".34"/><stop offset="1" stop-color="#5eead4" stop-opacity="0"/></radialGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c6f86"/><stop offset="1" stop-color="#0c3a50"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#23a097"/><stop offset="1" stop-color="#0d4a5c"/></linearGradient>
+    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fd8c0"/><stop offset="1" stop-color="#12707a"/></linearGradient>
+    <clipPath id="frame"><rect width="1280" height="400" rx="22"/></clipPath>
+    <style>
+      text{font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
+      .w{animation:drift 16s ease-in-out infinite alternate}.w2{animation-duration:22s;animation-direction:alternate-reverse}.w3{animation-duration:12s}
+      @keyframes drift{from{transform:translateX(0)}to{transform:translateX(-160px)}}
+      @media (prefers-reduced-motion:reduce){.w{animation:none}}
+    </style>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="400" fill="url(#sky)"/>
+    <circle cx="1020" cy="190" r="260" fill="url(#glow)"/>
+    <path class="w w2" fill="url(#a)" opacity=".75" d="M0 292c80-34 160-34 240 0s160 34 240 0 160-34 240 0 160 34 240 0 160-34 240 0 160 34 240 0V400H0z"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="1020" cy="182" r="112" stroke="#5eead4" stroke-opacity=".28" stroke-width="3"/>
+      <path d="M1020 70a112 112 0 1 1-97 56" stroke="#5eead4" stroke-width="10"/>
+      <path d="M968 186l37 37 72-82" stroke="#f0fdfa" stroke-width="18"/>
+    </g>
+    <path class="w" fill="url(#b)" opacity=".85" d="M0 326c70-26 140-26 210 0s140 26 210 0 140-26 210 0 140 26 210 0 140-26 210 0 140 26 210 0 140-26 210 0V400H0z"/>
+    <path class="w w3" fill="url(#c)" opacity=".9" d="M0 362c60-18 120-18 180 0s120 18 180 0 120-18 180 0 120 18 180 0 120-18 180 0 120 18 180 0 120-18 180 0 120 18 180 0V400H0z"/>
+    <text x="84" y="150" font-size="84" font-weight="700" fill="#f0fdfa" letter-spacing="-2">TideCheck</text>
+    <text x="88" y="204" font-size="32" font-weight="600" fill="#7ff0dc">“Done” should mean done.</text>
+    <text x="88" y="246" font-size="23" fill="#b8d3dd">Runs your project’s own tests when DeepSeek says it has finished.</text>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+- insert:
+    - id: dsh-tidecheck
+      name: dsh-tidecheck
+      config:
+        minutes: 30      # pause a task after this long
+        steps: 150       # or after this many steps
+        dollars: 0.10    # or after this much estimated AI use, for DeepSeek Flash
+        dollarsPro: 0.50 # the same limit for DeepSeek V4 Pro, which costs more
+        fixes: 2         # how often a failed check is sent back

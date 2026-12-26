@@ -1,0 +1,214 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makeEngine } from '../src/engine.js';
+import { decide } from '../src/decide.js';
+
+// A small stand-in for the app: `outcomes` are the results of each run, in order.
+function world({ outcomes = [0], answer = 'Allow and run', files = {}, script = 'node --test', config = {}, hang = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'tidecheck-e-'));
+  const put = (f, t) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), t); };
+  if (script) put('package.json', JSON.stringify({ scripts: { test: script } }));
+  for (const [f, t] of Object.entries(files)) put(f, t);
+  const w = { root, put, asked: [], steers: [], logs: [], specs: [], runs: 0, clock: 1e12 };
+  const session = { id: 's1', header: { cwd: root } };
+  w.agent = { session, inbox: { nextStep: [] }, steer: m => w.steers.push(m) };
+  w.engine = makeEngine({
+    dir: mkdtempSync(join(tmpdir(), 'tidecheck-s-')), config, now: () => w.clock, log: t => w.logs.push(t),
+    ask: async q => { w.asked.push(q); if (answer instanceof Error) throw answer; return answer; },
+    subprocess: { spawn: spec => { w.specs.push(spec);
+      const o = outcomes[Math.min(w.runs++, outcomes.length - 1)];
+      if (o instanceof Error) throw o;
+      const code = typeof o === 'object' ? o.code : o, text = typeof o === 'object' ? o.text : code ? `wrong ${w.runs}` : 'ok';
+      const done = hang ? new Promise(r => spec.signal.addEventListener('abort', () => r({ exitCode: null }))) : Promise.resolve({ exitCode: code });
+      return { done, collected: { stdout: { readFrom: () => ({ text }) } } };
+    } },
+  });
+  let turn = 0;
+  w.begin = (kind = 'user') => { turn++; return w.engine.step({ agent: w.agent, turn, step: 1, messages: [{ source: { kind } }] }); };
+  w.next = step => w.engine.step({ agent: w.agent, turn, step, messages: [] });
+  w.stop = signal => w.engine.stopping({ agent: w.agent, turn, signal: signal ?? new AbortController().signal });
+  w.card = (t = turn) => w.engine.cards('s1')[t];
+  return w;
+}
+
+test('an ordinary chat runs nothing and shows nothing', async () => {
+  const w = world(); await w.begin(); await w.stop();
+  assert.equal(w.runs, 0); assert.equal(w.asked.length, 0); assert.equal(w.card(), undefined);
+});
+test('a change to a text file only runs nothing', async () => {
+  const w = world(); await w.begin(); w.put('notes.md', 'x'); await w.stop(); assert.equal(w.runs, 0);
+});
+test('asks once, shows the exact command and what is behind it, then passes', async () => {
+  const w = world(); await w.begin(); w.put('a.js', '1'); await w.stop();
+  assert.equal(w.asked.length, 1); assert.match(w.asked[0].detail, /npm test/); assert.match(w.asked[0].detail, /node --test/);
+  assert.equal(w.card().state, 'passed'); assert.equal(w.steers.length, 0);
+  await w.begin(); w.put('a.js', '22'); await w.stop();
+  assert.equal(w.asked.length, 1); assert.equal(w.runs, 2);
+});
+test('asks again when DeepSeek changes the test command', async () => {
+  const w = world(); await w.begin(); w.put('a.js', '1'); await w.stop();
+  await w.begin(); w.put('package.json', JSON.stringify({ scripts: { test: 'del everything' } })); await w.stop();
+  assert.equal(w.asked.length, 2); assert.match(w.asked[1].detail, /del everything/);
+});
+test('"Not now" runs nothing, says so, and is not asked again in this chat', async () => {
+  const w = world({ answer: 'Not now' }); await w.begin(); w.put('a.js', '1'); await w.stop();
+  assert.equal(w.runs, 0); assert.equal(w.card().state, 'unverified');
+  await w.begin(); w.put('a.js', '22'); await w.stop(); assert.equal(w.asked.length, 1);
+});
+test('nobody there to answer means not verified, and not a fault', async () => {
+  const w = world({ answer: new Error('NO_PROVIDER') }); await w.begin(); w.put('a.js', '1'); await w.stop();
+  assert.equal(w.runs, 0); assert.equal(w.card().state, 'unverified'); assert.equal(w.logs.length, 0);
+});
+test('fail, fix, pass', async () => {
+  const w = world({ outcomes: [1, 0] }); await w.begin(); w.put('a.js', '1'); await w.stop();
+  assert.equal(w.card().state, 'fixing'); assert.equal(w.steers.length, 1);
+  assert.notEqual(w.steers[0].source.kind, 'user');
+  w.put('a.js', '22'); await w.stop();
+  assert.equal(w.card().state, 'passed'); assert.equal(w.card().fixes, 1);
+});
+test('stops after two fixes and says Failed', async () => {
+  const w = world({ outcomes: [{ code: 1, text: 'one' }, { code: 1, text: 'two' }, { code: 1, text: 'three' }] });
+  await w.begin(); for (const t of ['1', '22', '333']) { w.put('a.js', t); await w.stop(); }
+  assert.equal(w.steers.length, 2); assert.equal(w.card().state, 'failed');
+});
+test('DeepSeek answers without changing anything: Failed, and no new run', async () => {
+  const w = world({ outcomes: [1] }); await w.begin(); w.put('a.js', '1'); await w.stop(); await w.stop();
+  assert.equal(w.runs, 1); assert.equal(w.card().state, 'failed'); assert.equal(w.steers.length, 1);
+});
+test('a failure that is older than the task is shown and not sent back', async () => {
+  const w = world({ outcomes: [{ code: 1, text: 'old trouble' }] });
+  await w.begin(); w.put('a.js', '1'); await w.stop(); await w.stop();
+  await w.begin(); w.put('b.js', '1'); await w.stop();
+  assert.equal(w.steers.length, 1); assert.equal(w.card().state, 'failed'); assert.equal(w.card().results[0].older, true);
+});
+test('a deleted test means Partly checked until the user accepts it', async () => {
+  const w = world({ files: { 'a.test.js': "test('x',()=>assert(1))" } });
+  await w.begin(); rmSync(join(w.root, 'a.test.js')); await w.stop();
+  assert.equal(w.card().state, 'partly'); assert.equal(w.card().weak[0].why, 'deleted');
+  w.engine.accept('s1', 1); assert.equal(w.card().state, 'passed'); assert.equal(w.card().accepted, true);
+});
+test('Accept cannot turn a failure into Passed', async () => {
+  const w = world({ outcomes: [1] }); await w.begin(); w.put('a.js', '1'); await w.stop(); await w.stop();
+  w.engine.accept('s1', 1); assert.equal(w.card().state, 'failed');
+});
+test('no checks in the project: Not verified', async () => {
+  const w = world({ script: null }); await w.begin(); w.put('a.js', '1'); await w.stop();
+  assert.equal(w.card().state, 'unverified'); assert.match(w.card().note, /no checks/i);
+});
+test('Stop during a check: ends at once, nothing is sent back', async () => {
+  const w = world({ hang: true }), c = new AbortController(); await w.begin(); w.put('a.js', '1');
+  setTimeout(() => c.abort(), 50); const t = Date.now(); await w.stop(c.signal);
+  assert.ok(Date.now() - t < 2000); assert.equal(w.steers.length, 0); assert.equal(w.card().state, 'unverified');
+});
+test('a new message from the user stops a running check', async () => {
+  const w = world({ hang: true }); await w.begin(); w.put('a.js', '1');
+  setTimeout(() => w.engine.interrupt(w.agent, { source: { kind: 'user' } }), 50); await w.stop();
+  assert.equal(w.steers.length, 0); assert.equal(w.card().state, 'unverified');
+});
+test('waits when another plugin already sent the turn back', async () => {
+  const w = world(); await w.begin(); w.put('a.js', '1'); w.agent.inbox.nextStep = [{}]; await w.stop(); assert.equal(w.runs, 0);
+  w.agent.inbox.nextStep = []; await w.stop(); assert.equal(w.card().state, 'passed');
+});
+test('pauses at the step limit, over rounds that another plugin starts', async () => {
+  const w = world({ config: { steps: 3 } });
+  assert.equal(await w.begin(), undefined); assert.equal(await w.next(2), undefined);
+  assert.equal(await w.begin('deep-ptc'), undefined);
+  assert.equal(await w.next(2), 'pause'); assert.equal(w.card().state, 'paused');
+  assert.equal(await w.begin('deep-ptc'), 'pause');
+  assert.equal(await w.begin('user'), undefined);
+});
+test('time spent waiting for the user does not count', async () => {
+  const w = world({ config: { minutes: 30 } }); await w.begin();
+  const back = w.engine.waiting(w.agent); w.clock += 60 * 60e3; back();
+  assert.equal(await w.next(2), undefined); w.clock += 31 * 60e3; assert.equal(await w.next(3), 'pause');
+});
+test('pauses at the cost limit', async () => {
+  const w = world({ config: { dollars: 0.1 } }); await w.begin();
+  w.engine.used(w.agent.session, { inputTokens: 1e6, outputTokens: 0, cacheReadTokens: 0 }, 'deepseek-flash');
+  assert.equal(await w.next(2), 'pause'); assert.match(w.card().note, /AI credit/);
+});
+test('helpers of the main chat are left alone', async () => {
+  const w = world({ config: { steps: 1 } }); w.agent.session.header.origin = 'subagent';
+  await w.begin(); w.put('a.js', '1'); await w.stop(); assert.equal(await w.next(2), undefined); assert.equal(w.runs, 0);
+});
+test('a fault inside TideCheck ends the chat normally and says Not verified', async () => {
+  const w = world(); await w.begin(); w.put('a.js', '1');
+  Object.defineProperty(w.agent, 'inbox', { get() { throw new Error('boom'); } });
+  assert.equal(await w.stop(), undefined); assert.equal(w.logs.length, 1); assert.equal(w.card().state, 'unverified');
+});
+test('/check runs now, never sends anything back, and explains itself', async () => {
+  const w = world({ outcomes: [1] }); const r = await w.engine.checkNow(w.agent);
+  assert.equal(r.state, 'failed'); assert.equal(w.steers.length, 0);
+});
+test('decide: an older failure is not sent back', () => {
+  const r = { id: 'test', label: 'T', status: 'failed', output: 'x', signature: 's', older: true };
+  const d = decide({ results: [r], weak: [], rounds: 0, maxFixes: 2 }); assert.equal(d.state, 'failed'); assert.equal(d.steer, undefined);
+});
+test('Run again cannot wash away weakened tests', async () => {
+  const w = world({ files: { 'a.test.js': "test('x',()=>assert(1))" } });
+  await w.begin(); rmSync(join(w.root, 'a.test.js')); await w.stop();
+  await w.engine.checkNow(w.agent, { turn: 1 }); assert.equal(w.card().state, 'partly'); assert.equal(w.card().weak.length, 1);
+  await w.begin(); await w.engine.checkNow(w.agent, { turn: 1 }); assert.equal(w.card(1).state, 'partly');
+  w.engine.accept('s1', 1); await w.engine.checkNow(w.agent, { turn: 1 }); assert.equal(w.card(1).state, 'passed');
+});
+test('Run again sees that a test was restored', async () => {
+  const text = "test('x',()=>assert(1))", w = world({ files: { 'a.test.js': text } });
+  await w.begin(); rmSync(join(w.root, 'a.test.js')); await w.stop(); w.put('a.test.js', text);
+  await w.engine.checkNow(w.agent, { turn: 1 }); assert.equal(w.card().state, 'passed');
+});
+test('running the checks on a paused task keeps it paused', async () => {
+  const w = world({ config: { steps: 1 } }); await w.begin(); assert.equal(await w.next(2), 'pause');
+  await w.engine.checkNow(w.agent);
+  assert.equal(w.card().state, 'passed'); assert.match(w.card().paused, /1 step/);
+  await w.engine.checkNow(w.agent); assert.match(w.card().paused, /1 step/);
+});
+test('/check after a restart uses the turn that is on screen', async () => {
+  const w = world(); await w.engine.checkNow(w.agent, { newest: 7 }); assert.equal(w.card(7).state, 'passed');
+  await w.begin(); await w.engine.checkNow(w.agent, { newest: 7 }); assert.equal(w.card(1).state, 'passed');
+});
+test('after three faults it says once that it is off, then stays silent, and returns the next day', async () => {
+  const w = world(), inbox = w.agent.inbox;
+  Object.defineProperty(w.agent, 'inbox', { configurable: true, get() { throw new Error('boom'); } });
+  for (let i = 0; i < 3; i++) { await w.begin(); w.put('a.js', 'x'.repeat(i + 1)); await w.stop(); }
+  assert.match(w.card(2).note, /had a problem/); assert.match(w.card(3).note, /switched itself off/);
+  await w.begin(); await w.stop(); assert.equal(w.card(4), undefined);
+  Object.defineProperty(w.agent, 'inbox', { configurable: true, value: inbox }); w.clock += 25 * 3600e3;
+  await w.begin(); w.put('a.js', 'back'); await w.stop(); assert.equal(w.card(5).state, 'passed');
+});
+test('after a rewind an old result never appears under new work', async () => {
+  const w = world(); const go = t => w.engine.step({ agent: w.agent, turn: t, step: 1, messages: [{ source: { kind: 'user' } }] });
+  await w.begin(); w.put('a.js', '1'); await w.stop(); await w.begin(); w.put('a.js', '22'); await w.stop();
+  assert.equal(w.card(2).state, 'passed');
+  await go(2); assert.equal(w.card(2), undefined); assert.equal(w.card(1).state, 'passed');
+});
+const PYT = 'import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n';
+test('a project in a subfolder is checked there', async () => {
+  const w = world({ script: null }); await w.begin(); w.put('runway/runway.py', '1'); w.put('runway/test_runway.py', PYT); await w.stop();
+  assert.equal(w.card().state, 'passed'); assert.match(w.asked[0].detail, /folder `runway`/); assert.match(w.specs[0].cwd, /runway$/);
+});
+test('a fix in another folder cannot hide a failure', async () => {
+  const w = world({ script: null, outcomes: [1, 1] }); await w.begin(); w.put('one/a.py', '1'); w.put('one/test_a.py', PYT); await w.stop();
+  assert.equal(w.card().state, 'fixing'); w.put('two/b.py', '1'); w.put('two/test_b.py', PYT); await w.stop();
+  assert.ok(w.specs.slice(1).some(s => /one$/.test(s.cwd))); assert.notEqual(w.card().state, 'passed');
+});
+test('Run again checks the same folders, also after a restart', async () => {
+  const w = world({ outcomes: [0, { code: 1, text: 'a' }, { code: 1, text: 'b' }] }); await w.begin(); w.put('sub/a.py', '1'); w.put('sub/test_a.py', PYT); await w.stop();
+  const n = w.runs; w.engine.forget({ id: 's1' }); await w.engine.checkNow(w.agent, { turn: 1 });
+  assert.ok(w.specs.slice(n).some(s => /sub$/.test(s.cwd)));
+});
+test('V4 Pro gets its own cost limit', async () => {
+  const w = world(); await w.begin(); const u = { inputTokens: 57139, cacheReadTokens: 729344, outputTokens: 27001 };
+  w.engine.used({ id: 's1' }, u, 'deepseek-v4-pro'); assert.notEqual(await w.next(2), 'pause');
+  for (let i = 0; i < 5; i++) w.engine.used({ id: 's1' }, u, 'deepseek-v4-pro'); assert.equal(await w.next(3), 'pause');
+});
+test('one folder over the limit reads as one', async () => {
+  const w = world({ script: null }); await w.begin(); for (let i = 0; i < 6; i++) w.put(`p${i}/test_a.py`, PYT); await w.stop();
+  assert.match(w.card().left, /^1 more folder with checks was/);
+});
+test('folders that were left out make it Partly checked', async () => {
+  const w = world({ script: null }); await w.begin(); for (let i = 0; i < 7; i++) w.put(`p${i}/test_a.py`, PYT); await w.stop();
+  assert.equal(w.engine.accept('s1', 1)?.state, 'partly'); assert.equal(w.card().state, 'partly'); assert.match(w.card().left, /2 more folders/);
+});

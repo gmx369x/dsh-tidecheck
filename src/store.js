@@ -1,0 +1,47 @@
+// Small files in TideCheck's own folder. A damaged file counts as empty, so the worst case is being asked again.
+import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, resolve } from 'node:path';
+
+const KEEP = 200;
+const id = text => createHash('sha256').update(String(text)).digest('hex').slice(0, 32);
+const project = path => { const p = resolve(path); return process.platform === 'win32' ? p.toLowerCase() : p; };
+
+export function makeStore(dir) {
+  const read = file => {
+    try { const v = JSON.parse(readFileSync(join(dir, file), 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+  };
+  const write = (file, value) => {
+    const path = join(dir, file);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path + '.tmp', JSON.stringify(value)); renameSync(path + '.tmp', path);
+  };
+  const cardFile = session => `cards/${id(session)}.json`;
+  return {
+    approve(root, checks) {
+      const all = read('approvals.json'), key = project(root);
+      all[key] = { ...all[key], ...Object.fromEntries(checks.map(c => [c.id, c.fingerprint])) };
+      write('approvals.json', all);
+    },
+    approved: (root, check) => read('approvals.json')[project(root)]?.[check.id] === check.fingerprint,
+    // The last failure of each check, to recognise a problem that is older than this task.
+    last: root => read('last.json')[project(root)] ?? {},
+    remember(root, results) {
+      const all = read('last.json'), key = project(root);
+      all[key] = { ...all[key], ...Object.fromEntries(results.filter(r => ['passed', 'failed'].includes(r.status)).map(r => [r.id, r.status === 'failed' ? id(r.signature) : ''])) };
+      write('last.json', all);
+    },
+    same: (saved, result) => !!saved && saved === id(result.signature),
+    card(session, turn, value) {
+      const all = read(cardFile(session)); all[turn] = value;
+      for (const old of Object.keys(all).map(Number).sort((a, b) => a - b).slice(0, -KEEP)) delete all[old];
+      write(cardFile(session), all);
+    },
+    // After a rewind the app uses turn numbers again: old results from there on must go.
+    dropFrom(session, turn) {
+      const all = read(cardFile(session)), old = Object.keys(all).filter(k => Number(k) >= turn);
+      if (old.length) { for (const k of old) delete all[k]; write(cardFile(session), all); }
+    },
+    cards: session => read(cardFile(session)),
+  };
+}
