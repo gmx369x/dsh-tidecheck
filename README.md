@@ -1,13 +1,13 @@
 <p align="center"><img src="assets/banner.svg" width="100%" alt="TideCheck: “Done” should mean done. Runs your project’s own tests when DeepSeek says it has finished."></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.1_early-0f766e" alt="Version 0.1.1, early version">
+  <img src="https://img.shields.io/badge/version-0.2.1_early-0f766e" alt="Version 0.2.1, early version">
   <img src="https://img.shields.io/badge/DeepSeek_Harness-0.3-2563eb" alt="For DeepSeek Harness 0.3">
-  <img src="https://img.shields.io/badge/automatic_tests-71-15803d" alt="71 automatic tests">
+  <img src="https://img.shields.io/badge/automatic_tests-102-15803d" alt="102 automatic tests">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-64748b" alt="MIT licence"></a>
 </p>
 
-<p align="center"><a href="#install">Install</a> · <a href="#what-you-see">What you see</a> · <a href="#how-it-works">How it works</a> · <a href="#limits-and-settings">Settings</a> · <a href="#safety-and-privacy">Safety</a> · <a href="#what-it-cannot-do">What it cannot do</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="#what-you-see">What you see</a> · <a href="#how-it-works">How it works</a> · <a href="#health-page">Health</a> · <a href="#limits-and-settings">Settings</a> · <a href="#safety-and-privacy">Safety</a> · <a href="#what-it-cannot-do">What it cannot do</a></p>
 
 An AI can say "Done, all works!" about code that is broken. **TideCheck does not take its word for it.** It is a plugin for DeepSeek Harness that runs your project's own tests after a coding task, sends mistakes back to be fixed, and shows you the real result.
 
@@ -15,6 +15,8 @@ An AI can say "Done, all works!" about code that is broken. **TideCheck does not
 - 🔁 **Sends mistakes back.** DeepSeek gets the error and up to 2 tries to fix it.
 - 🕵️ **Notices weakened tests.** Deleting or skipping a test does not count as a fix.
 - ⏸️ **Pauses runaway tasks.** Limits for time, steps and cost.
+- 🩺 **Shows what is wrong.** The Health page names plugins that fail and what changed.
+- 🧪 **Tries updates first.** A plugin update is tested in a separate copy before you install it.
 - 🤫 **Stays out of the way.** Ordinary chats run nothing and show nothing.
 
 ## Install
@@ -51,6 +53,7 @@ A card under DeepSeek's answer. The plugin writes it, not the AI.
 | **Failed** | A check still fails, usually after DeepSeek's tries to fix it |
 | **Not verified** | Nothing was checked, and the card says why |
 | **Paused** | The task reached a limit. Press **Continue** to go on |
+| **Interrupted** | The app closed in the middle of a task. The card shows the last finished step. **Continue** asks DeepSeek to look at the files first, so nothing is done twice |
 
 ## How it works
 
@@ -66,6 +69,41 @@ A card under DeepSeek's answer. The plugin writes it, not the AI.
 | Go | `go test ./...` |
 
 It looks in the main folder and in the project around each changed file, up to five folders.
+
+## Health page
+
+Open **Health** in the side menu.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/health-dark.png">
+    <img src="assets/health-light.png" width="720" alt="The Health page. It says that 1 plugin did not start, why, and what changed since everything last worked. Below it is Try an update first, with a list to choose a plugin.">
+  </picture>
+  <br><sub>The Health page with a sample plugin that was broken on purpose.</sub>
+</p>
+
+- **Problems:** plugins that did not start or had an error in the last 7 days, in plain words.
+- **Changes:** what was added, updated or removed, and what changed since everything last worked.
+- **Numbers:** how long the last start took, and how many tools DeepSeek has to choose from.
+
+### Try an update first
+
+Pick a plugin, or paste a name or link. The newest version comes from where you installed the plugin: the plugin registry or GitHub. For a plugin installed from a file, paste its link. TideCheck then:
+
+1. copies your plugin setup to a temporary folder, without chats, sign-ins or saved keys,
+2. starts the copy as it is today, so old problems are not blamed on the update,
+3. installs the new version in the copy and starts it again,
+4. has four pretend chats (talk, answer again, write a file, read a file) and opens the screen in a hidden Microsoft Edge,
+5. tells you the result and deletes the copy.
+
+| Result | What it means |
+|---|---|
+| **It works** | It started, all pretend chats worked and the screen had no new error |
+| **It works, but slower** | The same, but starting or chatting took clearly longer |
+| **Do not install this** | Something broke. The result names the plugin and the error |
+| **Could not be tested** | For example, the download failed |
+
+It uses no AI credit, because the AI in the copy is a pretend one. It needs Windows, and about as much free disk space as your plugins use.
 
 ## Limits and settings
 
@@ -90,6 +128,7 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
 
 - **It asks first.** You see the exact commands before the first run. It asks again if a command, or a script file behind it, changes.
 - **Checks are ordinary programs.** They can do anything you can do on your PC, so allow them only in projects you trust.
+- **A rehearsal runs the plugin's code on your PC,** as installing it would. The copy protects your setup, not your PC, so only try plugins you trust. Your other plugins start in the copy too, and may go online as usual.
 - **It sends nothing anywhere itself.** Your approvals and results stay on your PC, in `.dsh/tidecheck`. When it asks for a fix, the error text goes to your AI model as part of the chat.
 - **If TideCheck has a fault,** your chat goes on normally and the card says so. After three faults it switches itself off for a day.
 
@@ -100,6 +139,7 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
 - **pytest must be installed** for tests written for pytest. Without it the card says **Not verified**.
 - **The cost limit knows only DeepSeek Flash and V4 Pro,** at the prices of 26 December 2026. It is checked between steps, so a task can go slightly over. The time and step limits work with every model.
 - **The card appears when the task ends.** During the checks, the app shows its normal "working" line.
+- **A rehearsal cannot find everything.** It misses problems that need hours, a real AI, or a button nobody pressed. It tests the web version of the app, which shares its plugins with the desktop version.
 - **Very large folders** (over 8,000 files) are not watched. Use `/check` there.
 - **Time per check:** 3 minutes for one check, 5 minutes for all together.
 
@@ -116,8 +156,11 @@ Run `npm test`. You need [Node.js](https://nodejs.org); there is nothing else to
 | `src/run.js` | Runs a check and reads its result |
 | `src/protect.js` | Notices weakened tests |
 | `src/limits.js` | Time, step and cost limits |
+| `src/health.js`, `src/watchdog.js` | Faults, changes and the last good start |
+| `src/rehearse.js`, `src/probe.js`, `src/screen.js`, `src/judge.js` | The rehearsal: copy, pretend chats, screen, result |
+| `src/work.js` | Finds work that was cut off |
 | `src/host.js` | Connects the engine to DeepSeek Harness |
-| `lib/client.js` | The result card |
+| `lib/client.js` | The result card and the Health page |
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). Found a problem? [Open an issue](https://github.com/gmx369x/dsh-tidecheck/issues) and remove private text from any output you paste.
 

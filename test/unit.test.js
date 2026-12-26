@@ -1,3 +1,4 @@
+import { tempDir } from './temp.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { decide } from '../src/decide.js';
 import { makeStore } from '../src/store.js';
 
 const dir = (files = {}) => {
-  const d = mkdtempSync(join(tmpdir(), 'tidecheck-'));
+  const d = tempDir();
   for (const [f, t] of Object.entries(files)) { mkdirSync(join(d, f, '..'), { recursive: true }); writeFileSync(join(d, f), t); }
   return d;
 };

@@ -1,3 +1,4 @@
+import { tempDir } from './temp.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { decide } from '../src/decide.js';
 
 // A small stand-in for the app: `outcomes` are the results of each run, in order.
 function world({ outcomes = [0], answer = 'Allow and run', files = {}, script = 'node --test', config = {}, hang = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'tidecheck-e-'));
+  const root = tempDir();
   const put = (f, t) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), t); };
   if (script) put('package.json', JSON.stringify({ scripts: { test: script } }));
   for (const [f, t] of Object.entries(files)) put(f, t);
@@ -16,7 +17,7 @@ function world({ outcomes = [0], answer = 'Allow and run', files = {}, script = 
   const session = { id: 's1', header: { cwd: root } };
   w.agent = { session, inbox: { nextStep: [] }, steer: m => w.steers.push(m) };
   w.engine = makeEngine({
-    dir: mkdtempSync(join(tmpdir(), 'tidecheck-s-')), config, now: () => w.clock, log: t => w.logs.push(t),
+    dir: tempDir(), config, now: () => w.clock, log: t => w.logs.push(t),
     ask: async q => { w.asked.push(q); if (answer instanceof Error) throw answer; return answer; },
     subprocess: { spawn: spec => { w.specs.push(spec);
       const o = outcomes[Math.min(w.runs++, outcomes.length - 1)];
