@@ -1,7 +1,7 @@
 import { tempDir } from './temp.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeEngine } from '../src/engine.js';
@@ -13,11 +13,11 @@ function world({ outcomes = [0], answer = 'Allow and run', files = {}, script = 
   const put = (f, t) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), t); };
   if (script) put('package.json', JSON.stringify({ scripts: { test: script } }));
   for (const [f, t] of Object.entries(files)) put(f, t);
-  const w = { root, put, asked: [], steers: [], logs: [], specs: [], runs: 0, clock: 1e12 };
+  const w = { root, dir: tempDir(), put, asked: [], steers: [], logs: [], specs: [], runs: 0, clock: 1e12 };
   const session = { id: 's1', header: { cwd: root } };
   w.agent = { session, inbox: { nextStep: [] }, steer: m => w.steers.push(m) };
   w.engine = makeEngine({
-    dir: tempDir(), config: { mistakes: false, ...config }, now: () => w.clock, log: t => w.logs.push(t),
+    dir: w.dir, config: { mistakes: false, ...config }, now: () => w.clock, log: t => w.logs.push(t),
     ask: async q => { w.asked.push(q); if (w.reply) return w.reply(q); if (answer instanceof Error) throw answer; return answer; },
     subprocess: { spawn: spec => { w.specs.push(spec);
       const o = outcomes[Math.min(w.runs++, outcomes.length - 1)];
@@ -351,4 +351,13 @@ test('"Always allow and run": no more questions in this folder, until the user t
 test('"Always allow and run" in one folder says nothing about another', async () => {
   const w = world({ answer: 'Always allow and run' }), other = world().root; await w.begin(); w.put('a.js', '1'); await w.stop();
   w.agent.session.header.cwd = other; await w.begin(); writeFileSync(join(other, 'a.js'), '1'); await w.stop(); assert.equal(w.asked.length, 2);
+});
+
+test('a mistake that was found and fixed is written down once, an old or unfixed one is not', async () => {
+  const w = world({ outcomes: [{ code: 1, text: 'AssertionError: 5.9 != 6' }, 0, 0], files: { 'sum.js': 'a' } }), list = () => { try { return JSON.parse(readFileSync(join(w.dir, 'fixed.json'), 'utf8')).list; } catch { return []; } };
+  // Each text has another length, because two files written in the same moment can have the same time.
+  await w.begin(); w.put('sum.js', 'bb'); await w.stop(); assert.equal(list().length, 0, 'not fixed yet'); w.clock += 5000; w.put('sum.js', 'ccc'); await w.stop(); assert.equal(w.card().state, 'passed');
+  const [f] = list(); assert.equal(list().length, 1); assert.deepEqual([f.chat, f.files, f.rounds, f.root, f.at - f.found], ['s1', ['sum.js'], 1, w.root, 5000]); assert.match(f.output, /5\.9 != 6/);
+  await w.begin(); w.put('sum.js', 'dddd'); await w.stop(); assert.equal(list().length, 1);
+  const x = world({ outcomes: [1], files: { 'sum.js': 'a' } }); await x.begin(); for (const t of 'bcde') { x.put('sum.js', t.repeat(t.charCodeAt(0) - 96)); await x.stop(); } assert.equal(existsSync(join(x.dir, 'fixed.json')), false);
 });

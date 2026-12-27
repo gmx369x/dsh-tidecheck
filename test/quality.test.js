@@ -121,3 +121,9 @@ test('without points, the request for tests asks for them too', () => {
   const what = { kind: 'python', sources: ['a.py'] };
   assert.match(request(what, []), /1 to 5 short points that say what the user asked for/); assert.match(request(what, [{ text: 'Adds' }]), /same point texts/);
 });
+test('points: on Windows the answer warns once per chat about temporary folders, before tests are written', async () => {
+  const set = (_a, list) => ({ points: list }), of = id => ({ agent: { session: { id } } }), points = [{ text: 'A' }], win = goalTool({ set, platform: 'win32' });
+  assert.match(await win.execute({ points }, of('a')), /The user sees these points[\s\S]*Python[\s\S]*TemporaryDirectory[\s\S]*mkstemp/); assert.doesNotMatch(await win.execute({ points }, of('a')), /mkstemp/, 'once'); assert.match(await win.execute({ points }, of('b')), /mkstemp/);
+  assert.doesNotMatch(await win.execute({ points: [{ text: 'A', test: 'test_a' }] }, of('c')), /mkstemp/, 'the tests are written already'); assert.doesNotMatch(await goalTool({ set, platform: 'linux' }).execute({ points }, of('a')), /mkstemp/);
+  assert.doesNotMatch(await goalTool({ set: () => undefined, platform: 'win32' }).execute({ points }, of('a')), /mkstemp/);
+});

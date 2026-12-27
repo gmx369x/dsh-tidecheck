@@ -4,7 +4,7 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'; import { dirname, join } from 'node:path';
 import { makeEngine } from '../src/engine.js'; import { topicsOf, cases } from '../src/situations.js';
-import { functionsIn, brief, readExamples, agree, judged, answersOf, opinion, sendOnce, callText, codeSays, otherSays, limitsIn, strangeCalls, strangeAnswer } from '../src/second.js';
+import { functionsIn, brief, readExamples, agree, judged, answersOf, opinion, sendOnce, callText, codeSays, otherSays, limitsIn } from '../src/second.js'; import { probes, strangeAnswer } from '../src/blind.js';
 import { outcome, clean, parts } from '../src/goals.js'; import { runCheck } from '../src/run.js'; import { stronger } from '../src/starter.js';
 
 const noPython = spawnSync('python', ['--version']).status !== 0;
@@ -46,11 +46,11 @@ const answers = async (files, list) => { const root = tempDir(), temp = tempDir(
 test('second opinion: calls Python code in a copy', { skip: noPython }, async () => {
   const code = 'import sys, datetime, decimal\nprint("noise")\ndef a(x): return (x, decimal.Decimal("1.5"))\ndef b(x): raise ValueError("no")\ndef c(): return datetime.date(2024, 2, 29)\ndef d(): return object()\ndef e(): return float("nan")\ndef f(): sys.exit(3)\n';
   const got = await answers({ 'm.py': code, 'pkg/__init__.py': '', 'pkg/n.py': 'from .o import two\ndef g(): return two\n', 'pkg/o.py': 'two = 2\n' }, [['a', [1]], ['b', [1]], ['c', []], ['d', []], ['e', []], ['f', []], ['a', []], ['zz', []], ['g', [], 'pkg/n.py']].map(([name, args, file = 'm.py']) => ({ name, args, file })));
-  assert.deepEqual(got, [{ value: [1, 1.5] }, { error: 'ValueError: no' }, { value: '2024-02-29' }, { odd: true, ran: true }, { odd: true, ran: true }, { error: 'SystemExit: 3' }, { odd: true }, { odd: true }, { value: 2 }]);
+  assert.deepEqual(got, [{ value: [1, 1.5] }, { error: 'ValueError: no' }, { value: '2024-02-29' }, { odd: true, ran: true }, { odd: true, ran: true, nan: true }, { error: 'SystemExit: 3' }, { odd: true }, { odd: true }, { value: 2 }]);
 });
 test('second opinion: calls JavaScript and TypeScript code in a copy', async () => {
   const got = await answers({ 'a b/m.mjs': 'console.log("noise"); export const a = async x => [x, undefined]; export function b() { throw new RangeError("no"); } export const c = () => NaN;', 'c.cjs': 'exports.d = x => ({ x });', 't.ts': 'export const e = (x: number): number => x * 2;', 'bad.mjs': 'export const f = ;' }, [['a', [1], 'a b/m.mjs'], ['b', [], 'a b/m.mjs'], ['c', [], 'a b/m.mjs'], ['d', [4], 'c.cjs'], ['e', [4], 't.ts'], ['f', [], 'bad.mjs']].map(([name, args, file]) => ({ name, args, file })));
-  assert.deepEqual(got, [{ value: [1, null] }, { error: 'RangeError: no' }, { odd: true, ran: true }, { value: { x: 4 } }, { value: 8 }, { odd: true }]);
+  assert.deepEqual(got, [{ value: [1, null] }, { error: 'RangeError: no' }, { odd: true, ran: true, nan: true }, { value: { x: 4 } }, { value: 8 }, { odd: true }]);
 });
 test('second opinion: only a difference it confirms counts', async () => {
   const say = (...e) => JSON.stringify({ examples: e.map(([args, expect]) => ({ function: 'f', args, expect })) }), asked = [];
@@ -90,10 +90,10 @@ test('whole task: the wrong rounding is found, the user decides, DeepSeek fixes 
   const w = world({ opinions: [EX(7.52)] }); await w.begin(TASK); w.put({ 'discount.py': CODE(false) }); await w.stop();
   assert.match(w.asked[0].detail, /Mistake test/); assert.match(w.asked[0].detail, /Second opinion/);
   const q = w.asked[1].questions[0]; assert.match(q.question, /final_price\(price = 10\.02, percent = 25\): which answer is right/); assert.deepEqual(q.options, ['The code: 7.51', 'The second opinion: 7.52', 'Not sure']);
-  assert.equal(w.steers.length, 1); assert.match(w.steers[0], /must give 7\.52\. The code gives 7\.51/); assert.match(w.steers[0], /small mistakes/); assert.equal(w.card().state, 'writing'); assert.equal(w.thoughts.length, 2);
+  assert.equal(w.steers.length, 1); assert.match(w.steers[0], /must give 7\.52\. The code gives 7\.51/); assert.match(w.steers[0], /small mistakes/); assert.equal(w.card().state, 'writing'); assert.equal(w.thoughts.length, 3, 'points, second opinion, extra tests');
   assert.ok(w.engine.usageOf('s1').dollars > .01);
   await w.next(); w.put({ 'discount.py': CODE(true), 'test_discount.py': TEST(true) }); await w.stop();
-  const c = w.card(); assert.equal(c.state, 'passed'); assert.equal(w.steers.length, 1); assert.equal(w.asked.length, 2); assert.equal(w.thoughts.length, 2);
+  const c = w.card(); assert.equal(c.state, 'passed'); assert.equal(w.steers.length, 1); assert.equal(w.asked.length, 2); assert.equal(w.thoughts.length, 3);
   assert.ok(c.opinion.items.every(e => e.verdict === 'yes')); assert.ok(c.mistakes.noticed >= c.mistakes.total * .7, `${c.mistakes.noticed} of ${c.mistakes.total}`); assert.deepEqual(w.logs, []);
   assert.deepEqual(readdirSync(w.root).filter(f => /tidecheck/.test(f)), []);
 });
@@ -179,9 +179,9 @@ test('second opinion: gets the points as a checklist, asks once more for what is
   const c = await go(say([e([50], 50, [1, 99, 'x'])]), 'nonsense'); assert.equal(c.asked.length, 2); assert.equal(c.list.rules.missed.length, 3);
 });
 test('strange input: only confusing errors and accepted nonsense are named', py, async () => {
-  const items = [{ file: 'm.py', name: 'f', inputs: 'units, price', args: [100, 2], verdict: 'yes' }, { file: 'm.py', name: 'g', inputs: 'x', args: [3], verdict: 'yes' }, { file: 'm.py', name: 'h', inputs: 'x', args: [1], verdict: 'no' }], odd = strangeCalls(items);
+  const items = [{ file: 'm.py', name: 'f', inputs: 'units, price', args: [100, 2], verdict: 'yes' }, { file: 'm.py', name: 'g', inputs: 'x', args: [3], verdict: 'yes' }, { file: 'm.py', name: 'h', inputs: 'x', args: [1], verdict: 'no' }], odd = probes(items).filter(p => p.kind === 'text');
   assert.deepEqual(odd.map(o => [o.name, o.args]), [['f', ['abc', 2]], ['f', [100, 'abc']], ['g', ['abc']]]);
-  const got = await answers({ 'm.py': 'from decimal import Decimal\ndef f(units, price):\n    if not isinstance(price, (int, float)): raise TypeError("Price must be a number")\n    return Decimal(str(units)) * price\ndef g(x): return x * 2\n' }, odd), says = got.map(strangeAnswer);
+  const got = await answers({ 'm.py': 'from decimal import Decimal\ndef f(units, price):\n    if not isinstance(price, (int, float)): raise TypeError("Price must be a number")\n    return Decimal(str(units)) * price\ndef g(x): return x * 2\n' }, odd), says = got.map((g, i) => strangeAnswer(g, odd[i]));
   assert.match(says[0], /people will not understand: InvalidOperation/); assert.equal(says[1], undefined); assert.equal(says[2], 'accepts it and gives "abcabc"');
   assert.equal(strangeAnswer({ odd: true }), undefined); assert.match(strangeAnswer({ odd: true, ran: true }), /no usable answer/); assert.equal(strangeAnswer({ value: null }), undefined);
 });
@@ -193,4 +193,19 @@ test('whole task: the card names a rule that was not tried', py, async () => {
   const tagged = JSON.stringify({ examples: JSON.parse(EX(7.52)).examples.map(e => ({ ...e, rules: [1] })) });
   const w = world({ opinions: [tagged], config: { mistakes: false } }); await w.begin(TASK); w.engine.points(w.agent, [{ text: '25% off 100 is 75', test: 'test_normal' }, { text: 'It has a help text', test: 'test_normal' }]); w.put({ 'discount.py': CODE(true) }); await w.stop();
   assert.deepEqual(w.card().opinion.rules, { total: 2, missed: [{ text: 'It has a help text' }] });
+});
+test('second opinion: a refusal counts only if the code accepts the same input put right', async () => {
+  const { compare } = await import('../src/second.js'), F2 = [{ file: 'a.py', name: 'f', inputs: 'rows' }, { file: 'a.py', name: 'g', inputs: 'n' }];
+  // This code knows only records with "salary". Everything else stops it, also input that is fine for the user.
+  const code = async list => list.map(e => e.name === 'g' ? (e.args[0] < 0 ? { error: 'ValueError: no' } : { value: e.args[0] }) : e.args[0].every(r => typeof r === 'object' && 'salary' in r) ? (e.args[0].some(r => r.salary < 0) ? { error: 'ValueError: negative' } : { value: 1 }) : { error: 'KeyError: salary' });
+  const read = readExamples(JSON.stringify({ examples: [{ function: 'f', args: [[{ pay: -1 }]], error: true, fine: [[{ pay: 1 }]] }, { function: 'f', args: [[{ salary: -1 }]], error: true, fine: [[{ salary: 1 }]] }, { function: 'g', args: [-1], error: true }, { function: 'g', args: [2], expect: 2 }, { function: 'g', args: [-2], error: true, fine: [-2] }] }), F2);
+  assert.deepEqual(read.map(e => 'fine' in e), [true, true, false, false, false]); assert.deepEqual((await compare(read, code)).map(e => e.verdict), ['unsure', 'yes', 'yes', 'yes', 'yes']);
+  assert.deepEqual((await compare(read.slice(2, 3), code)).map(e => e.verdict), ['unsure'], 'nothing shows that this function works at all'); assert.equal((await compare([{ ...F2[1], args: [5], error: true }], code))[0].verdict, 'no');
+  assert.match(brief(['x'], F2).system, /"fine"/);
+});
+test('points: "all tests pass" is shown by the tests themselves, a mixed point is not', async () => {
+  const { wholeSuite } = await import('../src/goals.js'); for (const t of ['The full unittest suite passes', 'All tests pass.', 'The project’s existing tests still pass without errors', 'pytest is green']) assert.ok(wholeSuite(t), t);
+  for (const t of ['All tests pass and 2.675 rounds to 2.68', 'No tests pass', 'The full suite exists', 'Tests for rounding pass', 'Every payment passes', '']) assert.ok(!wholeSuite(t), t);
+  const p = [{ text: 'The full unittest suite passes', test: 'unittest' }, { text: 'Rounds half a cent up' }], tests = new Map([['test_a.py', 'def test_a(self): pass']]), r = s => outcome(p, { tests, results: [{ id: 'test', status: s }] }).map(x => x.state);
+  assert.deepEqual(r('passed'), ['tested', 'open']); assert.deepEqual(r('failed'), ['open', 'open']); assert.equal(outcome(p, { tests, results: [] })[0].state, 'open');
 });

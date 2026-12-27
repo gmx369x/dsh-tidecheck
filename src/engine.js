@@ -13,9 +13,12 @@ import { findPages, tryPages, wantsOffline } from './page.js';
 import { edge } from './screen.js';
 import { sourceOf, writeBrief, readPlan, needsRequest, reviewBrief, readReview, linked } from './writer.js';
 import { kindOf, request, stronger, hollow, baseOf, inBase } from './starter.js';
+import { extraBrief, extraRequest, placeFor, readExtra, tryExtra } from './extra.js';
 import { languageOf, mistakeTest } from './mutate.js';
-import { topicsOf } from './situations.js';
-import { callable, answersOf, opinion, judged, callText, codeSays, otherSays, strangeCalls, strangeAnswer } from './second.js';
+import { topicsOf, cases } from './situations.js';
+import { twinAsks } from './files.js';
+import { callable, answersOf, opinion, compare, callText, codeSays, otherSays } from './second.js';
+import { probes, rowsOf, tryPrograms, gapsOf } from './blind.js';
 import { isTest } from './watch.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,10 +29,11 @@ export const UNSURE = 'Not sure';
 const HARDER = {
   page: { id: 'page', fingerprint: 'page-2', text: '**Web page:** opens your page in a hidden Microsoft Edge and tries its buttons, keys and mouse actions. A separate small AI request writes the tests. It reads your last messages and the page.' },
   mistakes: { id: 'mistakes', fingerprint: 'mistakes-1', text: '**Mistake test:** puts small mistakes into a temporary copy and runs the tests on it. Your files stay as they are.' },
-  second: { id: 'second', fingerprint: 'second-1', text: '**Second opinion:** a separate AI request works out answers from your messages, without seeing the code inside your functions. About 1 to 2 cents for each task.' },
+  second: { id: 'second', fingerprint: 'second-2', text: '**Second opinion:** a separate AI request works out answers from your messages, without seeing the code inside your functions. For functions that read files, it also gets their description, and TideCheck makes small example files in the copy. TideCheck also tries unusual input and starts the program there. About 1 to 2 cents for each task.' },
 };
 const EVER = `**${ALWAYS}:** never asks again in this folder, also for new projects and changed commands. Undo it on the Health page.`;
 const isOpen = e => e.verdict === 'no' && !e.choice, isWrong = e => e.verdict === 'no' && e.choice === 'other';
+const YES = 'Yes, with the same result: ', NO = 'No, leave it: ';
 const EACH = 3 * 60e3, TOTAL = 5 * 60e3, SAME = JSON.stringify;
 const OFF = 'TideCheck had three problems, so it switched itself off for a day. Your chats are not affected.';
 const cents = d => d < .001 ? 'less than 0.1 cents' : `${Number((d * 100).toFixed(1))} cents`;
@@ -100,21 +104,22 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
     const back = waiting(agent), many = items.length > 1;
     try {
       const answers = await ask({ agent, signal, questions: items.map(e => ({
-        question: `${callText(e)}: which answer is right?`, options: [`The code: ${codeSays(e)}`, `The second opinion: ${otherSays(e)}`, UNSURE],
-        detail: [e.why, `The second opinion worked this out twice from your messages, without seeing the code. It can be wrong too, so trust your own sum${many ? 's' : ''}.`].filter(Boolean).join('\n\n'),
+        ...(e.twin ? { question: twinAsks(e), options: [YES + otherSays(e), NO + codeSays(e), UNSURE] } : { question: `${callText(e)}: which answer is right?`, options: [`The code: ${codeSays(e)}`, `The second opinion: ${otherSays(e)}`, UNSURE] }),
+        detail: [e.why, e.twin ? `Now the code gives ${codeSays(e)}. TideCheck tried this in a copy: ${callText(e)}.` : `The second opinion worked this out twice from your messages, without seeing the code. It can be wrong too, so trust your own sum${many ? 's' : ''}.`].filter(Boolean).join('\n\n'),
       })) });
-      items.forEach((e, i) => { const a = answers?.[i]; e.asked = true; if (typeof a === 'string') e.choice = a.startsWith('The code: ') ? 'code' : a.startsWith('The second opinion: ') ? 'other' : undefined; });
+      items.forEach((e, i) => { const a = answers?.[i]; e.asked = true; if (typeof a === 'string') e.choice = a.startsWith('The code: ') || a.startsWith(NO) ? 'code' : a.startsWith('The second opinion: ') || a.startsWith(YES) ? 'other' : undefined; });
     } catch {} finally { back(); }
   }
 
   // A small AI request apart from the chat, with its own time limit. Gives the text, or nothing.
-  async function askApart(s, task, brief, stop, ms = 2 * 60e3) {
+  async function askApart(s, task, brief, stop, what = 'page') {
+    const ms = 2 * 60e3;
     const limit = AbortSignal.timeout(ms), signal = AbortSignal.any([stop, limit]), over = new Promise((_, no) => signal.addEventListener('abort', () => no(new Error(limit.aborted ? 'not finished in time' : 'stopped')), { once: true })); over.catch(() => {});
     try {
       const r = await Promise.race([think({ session: s, ...brief, signal }), over]), had = task.dollars;
-      if (r?.usage) { spend(task, { input: r.usage.inputTokens, cached: r.usage.cacheReadTokens, output: r.usage.outputTokens }, r.model, new Date(now()), limits); task.pageCost = (task.pageCost ?? 0) + task.dollars - had; }
+      if (r?.usage) { spend(task, { input: r.usage.inputTokens, cached: r.usage.cacheReadTokens, output: r.usage.outputTokens }, r.model, new Date(now()), limits); if (what === 'page') task.pageCost = (task.pageCost ?? 0) + task.dollars - had; }
       return r?.failed ? undefined : r?.text;
-    } catch (error) { log(`TideCheck page tests: ${error?.message ?? error}`); return undefined; }
+    } catch (error) { log(`TideCheck ${what} tests: ${error?.message ?? error}`); return undefined; }
   }
 
   // Everything beyond "the tests pass": would they notice a mistake, and are the answers right?
@@ -123,28 +128,41 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
     const shifted = run.map(k => ({ ...k, folder: strip(k.folder) }));
     if (may('mistakes') || may('second')) say('Testing harder');
     await Promise.all([
-      may('mistakes') && sources.length && inLine(() => mistakeTest({ root: dir, sources: sources.map(strip), checks: shifted, run: one, signal: stop }), stop).then(m => { if (m?.state === 'done' || m?.state === 'skipped') found.mistakes = { ...m, missed: m.missed?.slice(0, 12) }; }),
+      may('mistakes') && sources.length && inLine(() => mistakeTest({ root: dir, sources: sources.map(strip), checks: shifted, run: one, signal: stop }), stop).then(m => { if (m?.state === 'done' || m?.state === 'skipped') { const { raw, ...rest } = m; found.mistakes = { ...rest, missed: m.missed?.slice(0, 12) }; task.missed = raw; } }),
       may('second') && (async () => {
         const answers = list => answersOf({ root: dir, examples: list, run: one });
         if (!task.opinion) {
           if (!functions.length || (c.words ?? []).join('').length < 20) return;
           const limit = AbortSignal.timeout(thinkMs), end = AbortSignal.any([stop, limit]), over = new Promise((_, no) => end.addEventListener('abort', () => no(new Error(limit.aborted ? 'not finished in time' : 'stopped')), { once: true })); over.catch(() => {});
           let state;
-          const list = await opinion({ words: c.words, functions, answers, signal: stop, points: (store.points(s.id)?.points ?? []).map(p => p.text), money: topicsOf((c.words ?? []).join('\n')).includes('money'), think: async b => {
+          const list = await opinion({ words: c.words, functions, answers, signal: stop, points: (store.points(s.id)?.points ?? []).map(p => p.text), money: topicsOf((c.words ?? []).join('\n')).includes('money'), cases: cases(topicsOf((c.words ?? []).join('\n')).filter(t => !['money', 'files', 'web'].includes(t))), think: async b => {
             const r = await Promise.race([think({ session: s, ...b, signal: end }), over]); if (r?.usage) spend(task, { input: r.usage.inputTokens, cached: r.usage.cacheReadTokens, output: r.usage.outputTokens }, r.model, new Date(now()), limits);
             if (r?.failed) throw new Error('no answer');
             return r?.text;
           } }).catch(error => { state = 'error'; log(`TideCheck second opinion: ${error?.message ?? error}`); });
           if (stop.aborted) return; task.opinion = list ?? []; task.rules = list?.rules; task.second = limit.aborted ? 'late' : state ?? (list?.lost ? 'error' : list ? 'done' : 'none');
-        } else if (task.opinion.length) { const got = await answers(task.opinion); task.opinion.forEach((e, i) => { if (got[i]) { e.got = got[i]; e.verdict = judged(e, got[i]); } }); }
-        const odd = strangeCalls(task.opinion), got = odd.length && !stop.aborted ? await answers(odd) : [];
-        found.strange = odd.map((e, i) => ({ call: callText(e), says: strangeAnswer(got[i]) })).filter(e => e.says).slice(0, 3);
+        } else if (task.opinion.length) { (await compare(task.opinion, answers)).forEach((n, i) => { if (n.got) Object.assign(task.opinion[i], n); }); }
+        // Blind spots cost no AI credit, so they are tried after every fix again.
+        const odd = probes(task.opinion), scope = sources.map(strip), [got, programs] = stop.aborted ? [[], { rows: [], tried: [] }] : await Promise.all([odd.length ? answersOf({ root: dir, examples: odd, run: one, ms: 12e3 }) : [], tryPrograms({ root: dir, sources: scope, run: one })]);
+        const { rows, more } = rowsOf(odd, got, 6 - programs.rows.length); found.strange = [...programs.rows, ...rows]; found.moreStrange = more; found.programs = programs.tried;
         found.items = task.opinion; found.second = task.second; found.rules = task.rules;
       })(),
     ]);
     return found;
   }
-  const shown = (items, part, state, rules, strange) => items?.length || state ? { part, state, rules, strange: strange?.length ? strange : undefined, items: (items ?? []).map(e => ({ ...e, call: callText(e), code: codeSays(e), other: otherSays(e) })) } : undefined;
+  // Tests for the mistakes that nobody noticed, written and tried apart from the chat. Gives a request, '' if there is nothing to add, or undefined if the chat has to do it.
+  async function extraFor({ s, c, stop, say, dir, part, strip, tests, run, mistakes, points }) {
+    if (!think || !c.task.missed?.length) return undefined;
+    const mine = new Map([...tests].filter(([f]) => !part || f.startsWith(part + '/')).map(([f, t]) => [strip(f), t])), missed = c.task.missed.slice(0, 12), place = placeFor(mine, missed); if (!place) return undefined;
+    say('Writing extra tests');
+    const sources = []; let size = 0; for (const f of new Set(missed.map(m => m.file))) { const t = await readFile(join(dir, f), 'utf8').catch(() => ''); if (t && size + t.length <= 40e3) { sources.push([f, t]); size += t.length; } } if (!sources.length) return undefined;
+    const words = c.words ?? [], plan = readExtra(await askApart(s, c.task, extraBrief({ words, points, sources, place, missed, topics: topicsOf(words.join('\n'), sources.map(x => x[1]).join('\n')) }), stop, 'extra') ?? '', place.lang); if (!plan || stop.aborted) return undefined; if (!plan.tests.length) return '';
+    say('Trying the extra tests');
+    const done = await inLine(() => tryExtra({ root: dir, place, plan, missed, checks: run.map(k => ({ ...k, folder: strip(k.folder) })), run: (k, cwd) => runCheck(subprocess, k, { cwd, timeoutMs: 60e3, signal: stop }), signal: stop }), stop);
+    if (!done || !('tests' in done)) return undefined; if (!done.text && !done.failing.length) return '';
+    return extraRequest({ file: part ? `${part}/${place.file}` : place.file, lang: place.lang, mistakes, done });
+  }
+  const shown = (items, part, state, rules, strange, moreStrange) => items?.length || state ? { part, state, rules, strange: strange?.length ? strange : undefined, moreStrange: moreStrange || undefined, items: (items ?? []).map(e => ({ ...e, call: callText(e), code: codeSays(e), other: otherSays(e) })) } : undefined;
   const stillWrong = items => { const e = items.find(isWrong); return e && `You chose ${otherSays(e)} for ${callText(e)}, but the code gives ${codeSays(e)}.`; };
 
   async function runAll(root, checks, signal) {
@@ -279,18 +297,19 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
         starter = { files: used, noticed: h.noticed, total: h.total }; failed = h.failed; store.starters(root, { tried: { ...starter, failed } });
         if (h.state === 'weak') empty = h;
       }
-      let mistakes = old?.mistakes, items = old?.opinion?.items, second = old?.opinion?.state, rules = old?.opinion?.rules, strange = old?.opinion?.strange, note;
+      let mistakes = old?.mistakes, items = old?.opinion?.items, second = old?.opinion?.state, rules = old?.opinion?.rules, strange = old?.opinion?.strange, moreStrange = old?.opinion?.moreStrange, gaps = old?.gaps, programs, note;
       try {
         if (clean && !asked && extras.length) {
-          const more = await harder({ agent, c, root, run, functions, may, stop, say, dir, strip }); mistakes = more.mistakes; items = more.items; second = more.second; rules = more.rules; strange = more.strange;
+          const more = await harder({ agent, c, root, run, functions, may, stop, say, dir, strip }); mistakes = more.mistakes; items = more.items; second = more.second; rules = more.rules; strange = more.strange; moreStrange = more.moreStrange; programs = more.programs;
         } else if (clean && asked && items?.length && may('second')) {
-          const got = await answersOf({ root: dir, examples: items, run: (k, cwd) => runCheck(subprocess, k, { cwd, timeoutMs: 60e3, signal: stop }) });
-          items = items.map((e, i) => got[i] ? { ...e, got: got[i], verdict: judged(e, got[i]) } : e);
+          const now = await compare(items, list => answersOf({ root: dir, examples: list, run: (k, cwd) => runCheck(subprocess, k, { cwd, timeoutMs: 60e3, signal: stop }) }));
+            items = items.map((e, i) => now[i].got ? now[i] : e);
         }
         const doubt = clean && !stop.aborted ? (items ?? []).filter(e => isOpen(e) && (asked || !e.asked)).slice(0, 3) : [];
         if (doubt.length) { put({ state: 'asking', results: [], weak }); await decideWith(agent, doubt, stop); }
       } catch (error) { log(`TideCheck harder tests: ${error?.message ?? error}`); }
-      const wrong = (items ?? []).filter(isWrong), rest = { results: results.map(brief), weak, starter, mistakes, opinion: shown(items, part, second, rules, strange), page, root: (starter || page) && root };
+      if (clean && !asked && !stop.aborted && config.second !== false && task?.scope?.length && (!functions.length || may('second'))) gaps = await gapsOf({ root: dir, sources: task.scope.map(strip), items, programs }).catch(() => undefined);
+      const wrong = (items ?? []).filter(isWrong), rest = { gaps: gaps?.length ? gaps : undefined, results: results.map(brief), weak, starter, mistakes, opinion: shown(items, part, second, rules, strange, moreStrange), page, root: (starter || page) && root };
       if (wrong.length) note = stillWrong(items);
       // A page that opens is not yet a page that works.
       const opened = !!page && results.some(r => /^page:/.test(r.id) && r.status === 'passed'), untried = opened && pages.some(p => p.lively && !page.tests.some(t => t.file === p.file)), unopened = pages.length > 0 && !page; if (page) page.untried = untried || undefined;
@@ -300,7 +319,8 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
         const parts = [];
         if (wrong.length && !task.decided) { task.decided = true; parts.push(['The user compared real answers and decided what is right:', ...wrong.map(e => `- ${callText(e)} must give ${otherSays(e)}. The code gives ${codeSays(e)}.`), 'State the cause in one sentence, fix it for every case like this, and add a test for each of these examples.'].join('\n')); }
         const poor = mistakes?.state === 'done' && mistakes.total - mistakes.noticed > 1 && mistakes.noticed < mistakes.total * .9 ? mistakes : undefined;
-        if ((empty || poor) && !task.strengthened) { task.strengthened = true; parts.push(stronger({ empty, mistakes: poor, own: !task.starter, topics: task.starter ? [] : await topicsFor(root, task.scope, c) })); }
+        if ((empty || poor) && !task.strengthened) { task.strengthened = true; const own = poor && !empty ? await extraFor({ s, c, stop, say, dir, part, strip, tests, run, mistakes: poor, points: (saved ?? []).map(p => p.text) }) : undefined; if (own !== undefined) { if (own) parts.push(own); } else if (!stop.aborted) parts.push(stronger({ empty, mistakes: poor, own: !task.starter, topics: task.starter ? [] : await topicsFor(root, task.scope, c) })); }
+        if (stop.aborted) return put({ state: 'unverified', note: 'The checks were stopped before they finished.', results: results.map(brief), weak });
         const now = saved?.length ? outcome(saved, cover(results)) : [], open = now.filter(p => p.state === 'open' && !namesOf(p).length);
         if (prepare?.length) { task.pageFrom = task.dollars; parts.push(...prepare.map(p => needsRequest(p.file, p.needs))); }
         if (open.length && !task.pointed && results.some(r => /^test\b/.test(r.id))) { task.pointed = true; parts.push(openPoints(open, now)); }
@@ -386,13 +406,15 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
           return;
         }
         if (result.steer && !theirs) {
+          const wrong = result.results?.find(r => r.status === 'failed' && !r.older);
+          if (wrong) task.mistake ??= { found: now(), chat: s.id, root, files: touched.slice(0, 5), label: wrong.label, summary: wrong.summary, output: String(wrong.output ?? '').slice(-2000) };
           task.rounds = (task.rounds ?? 0) + 1; task.signature = result.signature; task.fixing = true; task.cardTurn = turn;
           save(s, turn, { ...result, steer: undefined, signature: undefined, fixes: task.rounds });
           agent.steer({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: result.steer }], source: { kind: SOURCE } });
           return;
         }
         task.fixing = false;
-        if (result.state === 'passed' || result.state === 'partly') { task.rounds = 0; task.signature = undefined; }
+        if (result.state === 'passed' || result.state === 'partly') { if (task.mistake) store.fixed({ ...task.mistake, at: now(), rounds: task.rounds ?? 1 }); task.mistake = undefined; task.rounds = 0; task.signature = undefined; }
       });
       // Our own fault: the chat ends normally and the card tells the truth.
       if (!ok) try { if (mine(agent.session)) save(agent.session, turn, { state: 'unverified', note: guard.off() ? OFF : 'TideCheck had a problem, so nothing was checked. Your chat is not affected.', results: [], weak: [] }); told = guard.off(); } catch {}

@@ -1,6 +1,7 @@
 import { tempDir } from './temp.js';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { wrong } from '../src/probe.js';
 import { bootFaults, named } from '../src/screen.js';
 import { copyManifest, goodSpec, makeRehearsal, maskYaml, newest, ownFiles, targetOf, tidyUp } from '../src/rehearse.js';
 const dir = () => tempDir();
@@ -88,4 +89,9 @@ test('newest: every plugin comes from the place it was installed from', () => {
   assert.deepEqual(newest('c', deps), { spec: 'github:me/c' }); assert.deepEqual(newest('d', deps), { spec: 'https://github.com/me/d' });
   for (const n of ['e', 'f']) assert.match(newest(n, deps).error, /from a file on this PC/);
   for (const n of ['unknown', 'constructor', undefined]) assert.match(newest(n, deps).error, /not in your plugin list/);
+});
+
+test('a plugin problem is told in words, in the old and the new form of the app', () => {
+  assert.equal(wrong({ code: 'incompatible-version', incompatible: [{ name: 'a', version: '1.0.0', runtimeVersion: '0.4.0-rc.1', requirements: { 'engines.dsh': '<0.4.0-0' } }] }), 'This version does not work with DeepSeek Harness 0.4.0-rc.1, so the app switched it off. Look for an update of the plugin.');
+  assert.match(wrong({ code: 'unsupported-platform', platforms: ['darwin'] }), /this kind of computer/); assert.match(wrong({ code: 'not-bundle' }), /missing or damaged/); assert.equal(wrong({ code: 'operation-error', diagnostic: 'Cannot find x\nmore' }), 'Cannot find x'); assert.equal(wrong('Old text'), 'Old text'); assert.equal(wrong(new Error('Old error')), 'Old error'); assert.doesNotMatch(wrong({}), /object/);
 });

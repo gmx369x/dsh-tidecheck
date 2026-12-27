@@ -155,7 +155,7 @@ export async function mistakeTest({ root, sources, checks, run, signal, temp, wo
     }));
     if (signal?.aborted || !(noticed + missed.length)) return unknown;
     missed.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : a.at - b.at);
-    return { state: 'done', noticed, total: noticed + missed.length, possible: all.length, left: mine.length - safe.length, missed: missed.map(({ file, line, before, after }) => ({ file, line, before, after })) };
+    return { state: 'done', noticed, total: noticed + missed.length, possible: all.length, left: mine.length - safe.length, missed: missed.map(({ file, line, before, after }) => ({ file, line, before, after })), raw: missed };
   } catch { return unknown; }
   finally { await Promise.all(copies.map(dropCopy)); }
 }

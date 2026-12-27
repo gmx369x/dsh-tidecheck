@@ -65,6 +65,8 @@ export function makeStore(dir) {
     },
     // What the page tests of the last tasks really cost, in dollars.
     pageCosts(value) { const all = read('page-costs.json'), list = (Array.isArray(all.list) ? all.list : []).filter(Number.isFinite); if (value === undefined) return list; const next = [...list, value].slice(-5); write('page-costs.json', { list: next }); return next; },
+    // Mistakes that a check found and DeepSeek fixed. TideMind reads this file to suggest lessons.
+    fixed(value) { const list = read('fixed.json').list; write('fixed.json', { list: [...(Array.isArray(list) ? list : []), value].slice(-50) }); },
     // Tests that DeepSeek wrote because a project had none. They stay marked until the user accepts them.
     starters(root, value) {
       const all = read('starters.json'), key = project(root), v = Object.hasOwn(all, key) ? all[key] : undefined;

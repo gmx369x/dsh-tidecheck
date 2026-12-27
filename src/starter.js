@@ -41,8 +41,8 @@ export function stronger({ empty, mistakes, topics = [], own = false }) {
   return [
     ...(empty ? [`TideCheck ran your new tests against an empty version of the code. Only ${empty.noticed} of ${empty.total} noticed. The others would pass even if the code did nothing. Make them compare real results with expected values.`] : []),
     ...(missed.length ? [`TideCheck put ${mistakes.total} small mistakes into a copy of the code, one at a time. The tests noticed only ${mistakes.noticed}. These were not noticed:`,
-      ...missed.slice(0, 10).map(m => `- ${m.file}, line ${m.line}: \`${m.before.replaceAll('`', "'")}\` became \`${m.after.replaceAll('`', "'")}\``),
-      'Add tests that notice them. Test what the user would see, with values exactly at the limits. Leave out a change that makes no real difference to the user.'] : []),
+      ...missed.slice(0, 6).map(m => `- ${m.file}, line ${m.line}: \`${m.before.replaceAll('`', "'")}\` became \`${m.after.replaceAll('`', "'")}\``),
+      'Add tests that notice them. Test what the user would see, with values exactly at the limits. Leave out a change that makes no real difference to the user.', 'Write at most 8 small tests. Do not try the mistakes yourself and write no program for it: TideCheck does that again right after.'] : []),
     ...(own && topics.length ? ['Where they fit this code, also cover:', ...cases(topics).map(c => `- ${c}`)] : []),
     ...(own ? ['Only add tests. Do not change or remove the ones that are there.'] : []),
     'If a new test shows a mistake in the code, fix the code, not the test. Do not change the code only to satisfy a test. Do not install anything. Finish with one short sentence.',

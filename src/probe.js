@@ -44,12 +44,20 @@ export function pretend({ port, cwd, seen = () => {} }) {
 // The first line, and the next one too when the first only announces it.
 export const reason = text => { const [a = '', b = ''] = hide(text).split('\n').map(l => l.trim()).filter(Boolean); return (/:$/.test(a) ? `${a} ${b}` : a).slice(0, 300); };
 
+// What is wrong with a plugin, in words. DeepSeek Harness 0.4 gives a code with details, older versions gave a text.
+export const wrong = e => {
+  if (typeof e !== 'object' || !e) return reason(e); const app = e.incompatible?.[0]?.runtimeVersion;
+  if (e.code === 'incompatible-version' || app) return `This version does not work with DeepSeek Harness${app ? ' ' + app : ''}, so the app switched it off. Look for an update of the plugin.`;
+  if (e.code === 'unsupported-platform') return 'This plugin does not work on this kind of computer.'; if (e.code === 'not-bundle') return 'The files of this plugin are missing or damaged. Install it again.';
+  return reason(e.message ?? e.diagnostic ?? e.code ?? 'No reason was given.');
+};
+
 // The state of every plugin of the user, the same way for the health page and the rehearsal.
 export async function look(ctx) {
   const bundles = (await ctx.pluginManager.listBundles()).filter(b => b.enabled), mine = bundles.filter(b => !b.name.startsWith('@deepseek-ai/'));
   const plugins = mine.map(b => b.name), home = new Map(mine.flatMap(b => (b.rows ?? []).map(r => [r.moduleName, b.name])));
   const who = (entry, stack) => home.get(entry) ?? owner({ entry, stack, plugins });
-  const failed = mine.filter(b => b.error).map(b => ({ plugin: b.name, text: reason(b.error?.message ?? b.error) }));
+  const failed = mine.filter(b => b.error).map(b => ({ plugin: b.name, text: wrong(b.error) }));
   for (const e of await ctx.pluginManager.listPlugins()) {
     if (!e.enabled || e.fiberPhase !== 'failed' && !(e.fiberPhase === null && e.diagnostic)) continue;
     const plugin = who(e.moduleName) ?? (e.moduleName.startsWith('@deepseek-ai/') ? undefined : e.moduleName);

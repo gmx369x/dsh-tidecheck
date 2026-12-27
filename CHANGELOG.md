@@ -1,5 +1,35 @@
 # Changes
 
+## 0.4.9 (27 December 2026)
+
+- Works with DeepSeek Harness 0.4. Older versions from 0.3.0-rc.1 still work.
+- Health and the rehearsal say in plain words when the app switched a plugin off because of its version.
+
+## 0.4.8 (27 December 2026)
+
+- The second opinion also tries functions that read or write files, for Python, JavaScript and TypeScript. The second AI makes up small files, and TideCheck puts them into the copy. Before, it left such functions out, and in a real task 3 of 4 rules could not be tried.
+- If the code reads a table (CSV or TSV) correctly, TideCheck also tries the same table as Excel saves it, with a hidden mark at the start, with Windows line ends, and with an empty line at the end. If the answer changes, you decide whether the code should read such files. This needs no AI.
+- For functions that take a file, the second AI also gets their description, because it says how the file must look. The code inside stays hidden. Because of this, each project asks you once more to allow the second opinion.
+- Blind spots: TideCheck also tries what real use brings, in a copy and without AI. Empty fields, "not a number", zero, empty lists, missing fields, dates that do not exist, files with semicolons, accents or nothing in them, and the same call twice. It names code that never finishes, that gives another result the second time, or that changes the data it was given. These are warnings and never change the result.
+- Programs that you start yourself are started once without input and once with wrong input. If they answer with a list of code lines, the card says so.
+- The card names what nobody tried, and why: classes, code that uses the internet or deletes files, other languages, and functions without an example.
+- For tasks about files, DeepSeek is reminded of Excel's hidden mark. For tasks that save something, it is reminded to test saving twice and a file that is open in Excel.
+
+## 0.4.7 (27 December 2026)
+
+- On Windows, DeepSeek is told before it writes tests that Python's temporary folders do not work in the app's protected mode, and what works instead. In two real tasks it found this out by trial and error, which cost minutes and left empty folders behind. The hint comes once per chat.
+
+## 0.4.6 (27 December 2026)
+
+- Extra tests for unnoticed mistakes cost much less. A small separate request writes them for Python and JavaScript, without the long chat. TideCheck tries each test in a copy and keeps only those that notice a mistake. DeepSeek then only creates the file. Before, DeepSeek did all of this in the chat, and in a real task it took over 10 minutes.
+- The second opinion no longer says "yes" when code stops only because the example had the wrong form. A refusal counts only if the code accepts the same input without the wrong thing.
+- A point such as "The full test suite passes" is now covered when all tests pass.
+- Tests that need files use single temporary files. In the app's protected mode, Windows can block temporary folders made by Python, and empty folders stayed behind.
+
+## 0.4.5 (27 December 2026)
+
+- When a check finds a mistake and DeepSeek fixes it, TideCheck writes down what was wrong in its own folder on your PC (`fixed.json`, the last 50). TideMind can suggest a lesson from it. Nothing is sent anywhere, and TideCheck works the same without TideMind.
+
 ## 0.4.4 (26 December 2026)
 
 - Page tests are written by a small AI request of its own. In 0.4.3 DeepSeek wrote them in the long chat, and in the first real task that took 10 minutes and 14 cents.

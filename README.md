@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/banner.svg" width="100%" alt="TideCheck: “Done” should mean done. Runs your project’s own tests when DeepSeek says it has finished."></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.4_early-0f766e" alt="Version 0.4.4, early version">
+  <img src="https://img.shields.io/badge/version-0.4.9_early-0f766e" alt="Version 0.4.9, early version">
   <img src="https://img.shields.io/badge/DeepSeek_Harness-0.3-2563eb" alt="For DeepSeek Harness 0.3">
   <img src="https://img.shields.io/badge/automatic_tests-204-15803d" alt="204 automatic tests">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-64748b" alt="MIT licence"></a>
@@ -137,14 +137,14 @@ Tests that pass can still be too easy. When all checks pass, TideCheck tests har
 
 **Mistake test.** TideCheck puts small mistakes into a temporary copy of the changed code, one at a time, such as `<` instead of `<=`. Then it runs the tests. Good tests fail. If more than one mistake and more than 10% are missed, DeepSeek gets one request that names them. This runs on your PC: at most 60 tries and about 45 seconds each time.
 
-**Second opinion.** A separate AI request gets your last messages and the names and inputs of the functions, but not the code inside them. It also gets the points as a checklist, but your own words decide. It works out 6 to 10 answers, with one on each side of a limit such as "the first 100 units", and has 4 minutes. The card says how many points it tried and names the others. If it does not finish, the card says **Not finished**. TideCheck calls the real code with the same inputs, in a copy, and compares. If an answer differs, the second AI must work it out again. Only if it stays the same do you get a question:
+**Second opinion.** A separate AI request gets your last messages and the names and inputs of the functions, but not the code inside them. It also gets the points as a checklist, but your own words decide. It works out 6 to 10 answers, with one on each side of a limit such as "the first 100 units", and has 4 minutes. The card says how many points it tried and names the others. If it does not finish, the card says **Not finished**. TideCheck calls the real code with the same inputs, in a copy, and compares. Functions that read or write files are tried too: the second AI makes up small files, and TideCheck puts them into the copy. If the code reads a table correctly, TideCheck also tries the same table as Excel saves it, with a hidden mark at the start, with Windows line ends, and with an empty line at the end. If an answer differs, the second AI must work it out again. Only if it stays the same do you get a question:
 
 > **final_price(price = 10.02, percent = 25): which answer is right?**
 > The code: 7.51 · The second opinion: 7.52 · Not sure
 
-**Strange input.** TideCheck also puts the text "abc" where a number belongs. If the code stops with a confusing error, or accepts it, the card warns you. The result stays the same.
-
 If you choose the second opinion, DeepSeek must fix the code and add a test. While an answer is undecided, the card never says **Passed**.
+
+**Blind spots.** Where the normal answer is right, TideCheck goes on by itself, without AI: text or nothing where a number belongs, zero, "not a number", an empty list, a missing field, a date that does not exist, a file with semicolons, accents or nothing in it, and the same call twice. A program that you start yourself is started without input and with wrong input. The card warns you about messages that people will not understand, wrong answers, and code that never finishes. It also names what nobody tried, and why. No tool finds everything, so look at those parts yourself.
 
 | Language | Mistake test | Second opinion | Writes tests where there are none |
 |---|---|---|---|
@@ -231,7 +231,7 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
 - **Checks are ordinary programs.** They can do anything you can do on your PC, so allow them only in projects you trust.
 - **A rehearsal runs the plugin's code on your PC,** as installing it would. The copy protects your setup, not your PC, so only try plugins you trust. Your other plugins start in the copy too, and may go online as usual.
 - **The page check runs your page's own code,** in a separate hidden Edge without your sign-ins or history. The page may go online as usual. Its files are only offered to this PC while the check runs.
-- **Your data stays with your AI model.** Approvals and results stay on your PC, in `.dsh/tidecheck`. When TideCheck asks for a fix, the error text goes to your AI model as part of the chat. The second opinion sends your last five messages of the chat and the names and inputs of the changed functions to the same AI model, as a separate request. Set `second: false` to switch it off. The page tests send the same messages, the points and the page to the same AI model. Set `pages: false` to switch them off.
+- **Your data stays with your AI model.** Approvals and results stay on your PC, in `.dsh/tidecheck`. When TideCheck asks for a fix, the error text goes to your AI model as part of the chat. The second opinion sends your last five messages of the chat and the names and inputs of the changed functions to the same AI model, as a separate request. If a function takes a file, its description (the comment or docstring at the function) goes along, because it says how the file must look. Set `second: false` to switch it off. The page tests send the same messages, the points and the page to the same AI model. Set `pages: false` to switch them off.
 - **Wrong code is kept away from harm.** The mistake test and the second opinion leave out code that deletes files, starts programs, or uses the internet, a database or your home folder, and code that uses such code. They find it by its words, so this is careful but not perfect.
 - **The second AI never gives TideCheck code to run.** Its answer is read as plain data, and a fixed small program calls your function with it.
 - **If TideCheck has a fault,** your chat goes on normally and the card says so. After three faults it switches itself off for a day.
@@ -254,7 +254,7 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
 - **Very large folders** (over 8,000 files) are not watched. Use `/check` there.
 - **Time per check:** 3 minutes for one check, 5 minutes for all together.
 
-**Tested on** Windows 11 with DeepSeek Harness 0.3.0-rc.5. Not tested on macOS or Linux.
+**Tested on** Windows 11 with DeepSeek Harness 0.3.0-rc.5 and 0.4.0-rc.1. Not tested on macOS or Linux.
 
 ## For developers
 
@@ -273,6 +273,8 @@ Run `npm test`. You need [Node.js](https://nodejs.org); there is nothing else to
 | `src/mutate.js` | The mistake test |
 | `src/situations.js` | Cases from real life, by topic |
 | `src/second.js` | The second opinion |
+| `src/files.js` | Small example files for the second opinion |
+| `src/blind.js` | Unusual input, repeated calls, programs, and what nobody tried |
 | `src/copy.js` | The temporary copy of a project |
 | `src/focus.js` | Tool sets |
 | `src/limits.js` | Time, step and cost limits |
