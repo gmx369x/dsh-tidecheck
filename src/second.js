@@ -221,14 +221,16 @@ export async function callable(root, sources) {
 }
 
 // One request to the AI model of this chat. The app reports faults as the way a request ended, and does not throw them.
-export async function sendOnce(llm, { provider, model, system, text, effort, signal }, log = () => {}) {
+export async function sendOnce(llm, { provider, model, system, text, effort, signal, most = 16000 }, log = () => {}) {
   let answer = '', usage, end;
-  for await (const c of llm.stream({ provider, model, maxTokens: 16000, ...(effort ? { reasoningEffort: effort } : {}), system, purpose: 'tidecheck-second-opinion', signal,
+  for await (const c of llm.stream({ provider, model, ...(most ? { maxTokens: most } : {}), ...(effort ? { reasoningEffort: effort } : {}), system, purpose: 'tidecheck-second-opinion', signal,
     messages: [{ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'plugin:dsh-tidecheck' } }] })) {
     if (c.type === 'text-delta') answer += c.text; else if (c.type === 'usage') usage = c.usage; else if (c.type === 'finish') end = c.reason;
   }
   // Not every model can be told to think less. The app finds that out before it sends anything.
-  if (effort && end?.failure?.code === 'UNSUPPORTED_REASONING_EFFORT') return sendOnce(llm, { provider, model, system, text, signal }, log);
+  if (effort && end?.failure?.code === 'UNSUPPORTED_REASONING_EFFORT') return sendOnce(llm, { provider, model, system, text, signal, most }, log);
+  // A model that allows only shorter answers refuses the request. Without our limit the app uses the limit of the model.
+  if (most && !answer && !usage?.outputTokens && /^(INVALID_REQUEST|PI_AI_ERROR|UNSUPPORTED_OPTION|UNKNOWN)$/.test(end?.failure?.code)) return sendOnce(llm, { provider, model, system, text, effort, signal, most: 0 }, log);
   const failed = !!end && end.kind !== 'stop'; if (failed) log(`TideCheck second opinion ended early: ${end.kind}${end.failure?.code ? ` (${end.failure.code})` : ''}`);
   return { text: failed ? '' : answer, usage, model, failed };
 }

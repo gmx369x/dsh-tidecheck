@@ -155,10 +155,12 @@ test('whole task: a second opinion that takes too long is stopped, and the card 
 });
 
 test('second opinion: every way a request can end', async () => {
-  const llm = (...ends) => { const sent = []; return { sent, stream: async function* (o) { sent.push(o); const end = ends[sent.length - 1]; if (end.kind === 'stop' || end.kind === 'max-tokens') { yield { type: 'text-delta', text: '{"a"' }; yield { type: 'text-delta', text: ':1}' }; yield { type: 'usage', usage: { outputTokens: 5 } }; } yield { type: 'finish', reason: end }; } }; };
+  const llm = (...ends) => { const sent = []; return { sent, stream: async function* (o) { sent.push(o); const end = ends[sent.length - 1]; if (end.kind === 'stop' || end.kind === 'max-tokens') { yield { type: 'text-delta', text: '{"a"' }; yield { type: 'text-delta', text: ':1}' }; yield { type: 'usage', usage: { outputTokens: 5 } }; } else if (end.failure?.code === 'INVALID_REQUEST') yield { type: 'usage', usage: { inputTokens: 0, outputTokens: 0 } }; yield { type: 'finish', reason: end }; } }; };
   const go = async (l, effort = 'low') => { const logs = [], r = await sendOnce(l, { provider: 'p', model: 'm', system: 's', text: 't', effort }, x => logs.push(x)); return [r.text, r.failed, r.usage?.outputTokens, logs.length]; };
   const ok = llm({ kind: 'stop' }); assert.deepEqual(await go(ok), ['{"a":1}', false, 5, 0]); assert.equal(ok.sent[0].reasoningEffort, 'low'); assert.equal(ok.sent[0].sessionId, undefined);
   const old = llm({ kind: 'error', failure: { code: 'UNSUPPORTED_REASONING_EFFORT' } }, { kind: 'stop' }); assert.deepEqual(await go(old), ['{"a":1}', false, 5, 0]); assert.equal('reasoningEffort' in old.sent[1], false);
+  const short = llm({ kind: 'error', failure: { code: 'UNSUPPORTED_REASONING_EFFORT' } }, { kind: 'error', failure: { code: 'INVALID_REQUEST' } }, { kind: 'stop' }); assert.deepEqual(await go(short), ['{"a":1}', false, 5, 0]); assert.deepEqual(short.sent.map(o => [o.maxTokens, o.reasoningEffort]), [[16000, 'low'], [16000, undefined], [undefined, undefined]]);
+  const never = llm({ kind: 'error', failure: { code: 'INVALID_REQUEST' } }, { kind: 'error', failure: { code: 'INVALID_REQUEST' } }); assert.deepEqual(await go(never), ['', true, 0, 1]); assert.equal(never.sent.length, 2);
   const down = llm({ kind: 'error', failure: { code: 'NETWORK' } }); assert.deepEqual(await go(down), ['', true, undefined, 1]); assert.equal(down.sent.length, 1);
   assert.deepEqual(await go(llm({ kind: 'max-tokens' })), ['', true, 5, 1]); assert.deepEqual(await go(llm({ kind: 'aborted' }), undefined), ['', true, undefined, 1]);
 });

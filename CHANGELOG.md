@@ -1,5 +1,9 @@
 # Changes
 
+## 0.4.10 (27 December 2026)
+
+- The second opinion, extra tests and page tests also work with AI models that allow only short answers. Before, such a model refused the request, so these checks were left out.
+
 ## 0.4.9 (27 December 2026)
 
 - Works with DeepSeek Harness 0.4. Older versions from 0.3.0-rc.1 still work.

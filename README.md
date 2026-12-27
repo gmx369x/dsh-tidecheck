@@ -1,8 +1,8 @@
 <p align="center"><img src="assets/banner.svg" width="100%" alt="TideCheck: “Done” should mean done. Runs your project’s own tests when DeepSeek says it has finished."></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.9_early-0f766e" alt="Version 0.4.9, early version">
-  <img src="https://img.shields.io/badge/DeepSeek_Harness-0.3-2563eb" alt="For DeepSeek Harness 0.3">
+  <img src="https://img.shields.io/badge/version-0.4.10_early-0f766e" alt="Version 0.4.10, early version">
+  <img src="https://img.shields.io/badge/DeepSeek_Harness-0.3_and_0.4-2563eb" alt="For DeepSeek Harness 0.3 and 0.4">
   <img src="https://img.shields.io/badge/automatic_tests-204-15803d" alt="204 automatic tests">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-64748b" alt="MIT licence"></a>
 </p>
@@ -248,6 +248,7 @@ To change them, add this to your profile's `cordis.patch.yml`, then restart the 
 - **Starter tests do not cover** TypeScript and code that needs a browser. Projects that need installed packages cannot be tried on empty code, and the card says so.
 - **A tool set hides tools, not every text about them.** Another plugin's own instructions may still mention a hidden tool. DeepSeek is told that it is not available.
 - **pytest must be installed** for tests written for pytest. Without it the card says **Not verified**.
+- **It works with every model** you can choose in DeepSeek Harness. The checks themselves use no AI. But small or old models may ignore the points or write weaker tests, and so far only DeepSeek models were tried in real tasks.
 - **The cost limit knows only DeepSeek Flash and V4 Pro,** at the prices of 26 December 2026. It is checked between steps, so a task can go slightly over. The time and step limits work with every model.
 - **The card appears when the task ends.** During the checks, the app shows its normal "working" line.
 - **A rehearsal cannot find everything.** It misses problems that need hours, a real AI, or a button nobody pressed. It tests the web version of the app, which shares its plugins with the desktop version.
