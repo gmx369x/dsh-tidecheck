@@ -1,5 +1,9 @@
 # Changes
 
+## 0.4.11 (30 December 2026)
+
+- The time limit counts only the time in which DeepSeek works. The time between two answers no longer counts. Before, the clock went on while a team of agents worked or while you were away, and TideCheck then paused the chat at the moment the result arrived.
+
 ## 0.4.10 (27 December 2026)
 
 - The second opinion, extra tests and page tests also work with AI models that allow only short answers. Before, such a model refused the request, so these checks were left out.

@@ -54,7 +54,9 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
   const save = (s, turn, card) => { if (turn !== undefined) store.card(s.id, turn, { ...card, at: now() }); return card; };
 
   // How much of its limits a task has used, for the small gauges on screen.
-  const usage = c => { const t = c?.task; if (!t) return undefined; const ms = Math.max(0, now() - t.started - t.waited);
+  // Only the time in which DeepSeek works counts: not a question to the user, and not the time between two answers.
+  const worked = t => Math.max(0, now() - t.started - t.waited - (t.restAt ? now() - t.restAt : 0));
+  const usage = c => { const t = c?.task; if (!t) return undefined; const ms = worked(t);
     return { ms, steps: t.steps, dollars: Number(t.dollars.toFixed(4)), share: Math.min(1, Math.max(ms / (limits.minutes * 60e3), t.steps / limits.steps, t.share)) }; };
 
   async function permission(agent, c, root, checks, where, signal, again, extras = []) {
@@ -340,12 +342,14 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
     const task = agent?.session && chats.get(agent.session.id)?.task, from = now();
     if (!task) return () => {};
     if (task.asking) { task.asking++; } else { task.asking = 1; task.askedAt = from; }
-    return () => { if (--task.asking === 0) task.waited += now() - task.askedAt; };
+    return () => { if (--task.asking === 0) task.waited += Math.max(0, (task.restAt ?? now()) - task.askedAt); };
   }
 
   return {
     guard, waiting, limits,
     cards: id => store.cards(id),
+    // An answer has ended. Until the next one starts, nobody works, so the clock stands still.
+    ended(session) { const t = chats.get(session?.id)?.task; if (t) t.restAt ??= now(); },
     // Before each step. 'pause' means: do not start this step.
     step: ({ agent, turn, step, messages }) => guard.run('step', async () => {
       const s = agent.session; if (!mine(s)) return;
@@ -355,6 +359,7 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
       if (step === 1) store.dropFrom(s.id, turn);
       const fresh = !c.task || step === 1 && messages.some(m => m.source?.kind === 'user');
       if (fresh) { c.task = newTask(now()); if (c.keep) c.keep = false; else if (store.points(s.id)) store.points(s.id, null); }
+      if (c.task.restAt) { if (c.task.asking) { c.task.waited += Math.max(0, c.task.restAt - c.task.askedAt); c.task.askedAt = now(); } c.task.waited += now() - c.task.restAt; c.task.restAt = undefined; }
       const over = overLimit(c.task, limits, now());
       if (over) {
         save(s, turn, { state: 'paused', note: `${over.text} TideCheck paused it so it cannot run away. No work was deleted.`, results: [], weak: [], used: usage(c) });

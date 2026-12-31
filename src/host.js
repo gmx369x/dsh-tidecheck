@@ -60,6 +60,7 @@ export function apply(ctx, config = {}) {
     if (/^(turn|tool)\//.test(event?.type)) void care.run('open work', () => watch.event(session, event));
     // The app takes no new message while it is still recording this event, so the reminder waits until that is done.
     if (/^tool\/(call|ptc-dispatch)$/.test(event?.type) && event.data?.name === 'write' && pointsOn && !own(session)) void extra.run('reminder', async () => { await null; engine.wrote(session, event.data.name, event.data.arguments); });
+    if (event?.type === 'turn/end') void guard.run('rest', () => engine.ended(session));
     if (event?.type === 'assistant/message') void guard.run('usage', () => engine.used(session, event.data?.usage, models.get(session?.id)?.model));
   });
   ctx.on('session/disposed', session => { models.delete(session?.id); newest.delete(session?.id); void guard.run('close', () => engine.forget(session)); });

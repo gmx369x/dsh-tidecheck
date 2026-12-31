@@ -361,3 +361,18 @@ test('a mistake that was found and fixed is written down once, an old or unfixed
   await w.begin(); w.put('sum.js', 'dddd'); await w.stop(); assert.equal(list().length, 1);
   const x = world({ outcomes: [1], files: { 'sum.js': 'a' } }); await x.begin(); for (const t of 'bcde') { x.put('sum.js', t.repeat(t.charCodeAt(0) - 96)); await x.stop(); } assert.equal(existsSync(join(x.dir, 'fixed.json')), false);
 });
+
+test('time between two answers does not count, so the result of a long team is not refused', async () => {
+  const w = world({ config: { minutes: 30 } }); await w.begin(); w.clock += 5 * 60e3; w.engine.ended(w.agent.session);
+  w.clock += 95 * 60e3; assert.equal(w.engine.usageOf('s1').ms, 5 * 60e3);
+  assert.equal(await w.begin('plugin:dsh-tidecrew'), undefined); assert.equal(w.card(), undefined); assert.equal(w.engine.usageOf('s1').ms, 5 * 60e3);
+});
+test('the work itself still counts over several answers, so nothing runs away', async () => {
+  const w = world({ config: { minutes: 30 } }); await w.begin();
+  for (let i = 0; i < 2; i++) { w.clock += 14 * 60e3; w.engine.ended(w.agent.session); w.clock += 60 * 60e3; assert.equal(await w.begin('plugin:other'), undefined); }
+  w.clock += 3 * 60e3; assert.equal(await w.next(2), 'pause'); assert.match(w.card().note, /30 minutes/);
+});
+test('an answer that ends while a question is open counts neither time twice', async () => {
+  const w = world({ config: { minutes: 30 } }); await w.begin(); const back = w.engine.waiting(w.agent); w.clock += 10 * 60e3; w.engine.ended(w.agent.session); w.clock += 10 * 60e3; back(); w.clock += 10 * 60e3;
+  assert.equal(await w.begin('plugin:other'), undefined); assert.equal(w.engine.usageOf('s1').ms, 0);
+});
