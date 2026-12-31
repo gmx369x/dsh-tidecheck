@@ -1,5 +1,9 @@
 # Changes
 
+## 0.4.12 (31 December 2026)
+
+- The sleep of the PC does not count as working time, so a task is not paused when you open the lid again.
+
 ## 0.4.11 (30 December 2026)
 
 - The time limit counts only the time in which DeepSeek works. The time between two answers no longer counts. Before, the clock went on while a team of agents worked or while you were away, and TideCheck then paused the chat at the moment the result arrived.

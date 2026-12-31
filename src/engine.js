@@ -340,19 +340,28 @@ export function makeEngine({ dir, config = {}, now = Date.now, log = () => {}, a
   // Measures how long the user takes to answer, so it does not count as working time.
   function waiting(agent) {
     const task = agent?.session && chats.get(agent.session.id)?.task, from = now();
-    if (!task) return () => {};
+    if (!task) return () => {}; settleTime();
     if (task.asking) { task.asking++; } else { task.asking = 1; task.askedAt = from; }
-    return () => { if (--task.asking === 0) task.waited += Math.max(0, (task.restAt ?? now()) - task.askedAt); };
+    return () => { settleTime(); if (--task.asking === 0) task.waited += Math.max(0, (task.restAt ?? now()) - task.askedAt); };
   }
 
+  // The app calls beat() every few seconds. A long gap between two calls means that the PC slept, and sleep is not work.
+  const NAP = 90e3; let beaten;
+  function beat() {
+    const t = now(), gap = beaten === undefined ? 0 : t - beaten; beaten = t; if (gap < NAP) return;
+    for (const { task } of chats.values()) if (task && !task.restAt && !task.asking) task.waited += gap;
+  }
+  // Before anything changes, the time until now is settled, so that no hour counts twice.
+  const settleTime = () => { if (beaten !== undefined) beat(); };
+
   return {
-    guard, waiting, limits,
+    guard, waiting, limits, beat,
     cards: id => store.cards(id),
     // An answer has ended. Until the next one starts, nobody works, so the clock stands still.
-    ended(session) { const t = chats.get(session?.id)?.task; if (t) t.restAt ??= now(); },
+    ended(session) { settleTime(); const t = chats.get(session?.id)?.task; if (t) t.restAt ??= now(); },
     // Before each step. 'pause' means: do not start this step.
     step: ({ agent, turn, step, messages }) => guard.run('step', async () => {
-      const s = agent.session; if (!mine(s)) return;
+      const s = agent.session; settleTime(); if (!mine(s)) return;
       const c = chat(s); c.turn = turn; c.agent = agent;
       // The user's own words, for the second opinion.
       for (const m of messages ?? []) if (m.source?.kind === 'user' && !(c.heard ??= new Set()).has(m.id)) { c.heard.add(m.id); const text = (Array.isArray(m.content) ? m.content : []).map(b => b?.type === 'text' ? b.text : '').join('\n').trim(); if (text) c.words = [...(c.words ?? []), text.slice(0, 3000)].slice(-5); }

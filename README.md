@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/banner.svg" width="100%" alt="TideCheck: “Done” should mean done. Runs your project’s own tests when DeepSeek says it has finished."></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.11_early-0f766e" alt="Version 0.4.11, early version">
+  <img src="https://img.shields.io/badge/version-0.4.12_early-0f766e" alt="Version 0.4.12, early version">
   <img src="https://img.shields.io/badge/DeepSeek_Harness-0.3_and_0.4-2563eb" alt="For DeepSeek Harness 0.3 and 0.4">
   <img src="https://img.shields.io/badge/automatic_tests-204-15803d" alt="204 automatic tests">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-64748b" alt="MIT licence"></a>

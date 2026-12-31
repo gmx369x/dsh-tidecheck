@@ -376,3 +376,18 @@ test('an answer that ends while a question is open counts neither time twice', a
   const w = world({ config: { minutes: 30 } }); await w.begin(); const back = w.engine.waiting(w.agent); w.clock += 10 * 60e3; w.engine.ended(w.agent.session); w.clock += 10 * 60e3; back(); w.clock += 10 * 60e3;
   assert.equal(await w.begin('plugin:other'), undefined); assert.equal(w.engine.usageOf('s1').ms, 0);
 });
+
+test('the sleep of the PC does not count as work, but real work does', async () => {
+  const w = world({ config: { minutes: 30 } }); await w.begin(); w.engine.beat(); w.clock += 3 * 3600e3; assert.equal(await w.next(2), undefined); assert.equal(w.engine.usageOf('s1').ms, 0);
+  for (let i = 0; i < 31 * 4; i++) { w.clock += 15e3; w.engine.beat(); } assert.equal(await w.next(3), 'pause');
+});
+test('a sleep between two answers or during a question is not taken off twice', async () => {
+  const w = world({ config: { minutes: 30 } }); await w.begin(); w.engine.beat(); w.engine.ended(w.agent.session); w.clock += 3600e3; w.engine.beat(); await w.begin('plugin:other'); w.clock += 60e3; w.engine.beat(); assert.equal(w.engine.usageOf('s1').ms, 60e3);
+  const back = w.engine.waiting(w.agent); w.clock += 3600e3; w.engine.beat(); back(); assert.equal(w.engine.usageOf('s1').ms, 60e3);
+});
+
+test('hours at the edge of an answer or a question are taken off once', async () => {
+  const w = world({ config: { minutes: 30 } }); w.engine.beat(); w.clock += 3600e3; await w.begin(); w.clock += 5e3; w.engine.beat(); assert.equal(w.engine.usageOf('s1').ms, 5e3);
+  const back = w.engine.waiting(w.agent); w.clock += 3600e3; back(); w.clock += 5e3; w.engine.beat(); assert.equal(w.engine.usageOf('s1').ms, 10e3);
+  w.clock += 3600e3; w.engine.ended(w.agent.session); w.clock += 3600e3; w.engine.beat(); await w.begin('plugin:other'); assert.equal(w.engine.usageOf('s1').ms, 10e3);
+});

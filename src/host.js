@@ -54,6 +54,7 @@ export function apply(ctx, config = {}) {
     if (event.step === 1) void care.run('tools', () => { const n = ctx.get('tools')?.visible?.(event.agent.ctx)?.size; if (n) watch.tools(n); });
     return await engine.step(event) === 'pause' ? { kind: 'reject' } : next();
   });
+  ctx.effect(() => { engine.beat(); const t = setInterval(() => void guard.run('beat', () => engine.beat()), 15e3); t.unref?.(); return () => clearInterval(t); });
   ctx.on('agent/turn-stopping', async event => { await engine.stopping(event); });
   ctx.on('agent/inbox/inserted', ({ agent, message }) => { void guard.run('new message', () => engine.interrupt(agent, message)); });
   ctx.on('session/event', (session, event) => {
